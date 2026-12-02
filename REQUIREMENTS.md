@@ -1,6 +1,6 @@
 # Project requirements
 
-The COM469 project demonstrates how simulated IoT sensors can report traffic demand and let a controller adjust signal timings at one intersection. The proposal is available in [the original project document](iot_smart_traffic_light_control_-_project_proposal.docx).
+The COM469 project demonstrates how simulated IoT sensors can report traffic demand and let a controller adjust signal timings at one intersection. The original project proposal is distributed privately to team members.
 
 ## Functional requirements
 

@@ -1,0 +1,1 @@
+{"version":1,"run_id":"79fe0454-639e-4d57-9a37-bedf74cdfa87","tick":3,"timestamp":"2026-12-03T12:00:03.000Z","phase":"green","phase_started_tick":3,"active_group":"ns","next_group":"ew","ready_since_tick":null,"green_s":12,"lights":{"north":"green","south":"green","east":"red","west":"red"}}

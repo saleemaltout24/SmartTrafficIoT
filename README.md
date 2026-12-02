@@ -4,7 +4,7 @@ A COM469 university project to simulate one four-way intersection on a computer.
 
 ## Project status
 
-Phase 1 establishes the project documentation and checks the local tools. The simulation and dashboard are planned for later phases.
+The shared development foundation has passed independent technical review and is approved for parallel development. [CONTRACT.md](CONTRACT.md) defines the interfaces, integration rules, and five unassigned work packages.
 
 ## Technology
 
@@ -14,7 +14,8 @@ Phase 1 establishes the project documentation and checks the local tools. The si
 | Paho MQTT | Python MQTT client |
 | Mosquitto | Local MQTT broker |
 | SQLite | Local storage through Python's `sqlite3` module |
-| Streamlit | Live monitoring dashboard |
+| Streamlit and Plotly | Live monitoring and queue charts |
+| unittest | Standard-library testing |
 
 ## Getting started
 
@@ -26,11 +27,36 @@ git --version
 mosquitto -h
 ```
 
-Mosquitto will be needed when MQTT development starts. Paho MQTT and Streamlit are Python dependencies for later phases.
+Use Python 3.10 or newer. Mosquitto will be needed for MQTT development and integration. Install the pinned Python application dependencies in a virtual environment when needed.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+## Shared foundation and tests
+
+Import settings and topic names from `config` and shared types and message validators from `contracts`.
+
+```python
+from config import MQTT_HOST, SENSOR_TOPICS
+from contracts import SensorReading, validate_sensor_reading
+```
+
+Run the foundation tests from the repository root. They require only Python's standard library.
+
+```sh
+python3 -m unittest discover -s tests -p test_contracts.py -v
+```
+
+JSON examples are in `tests/fixtures/`. Package tests go in `tests/unit/wp01/` through `tests/unit/wp05/`, and end-to-end tests go in `tests/integration/`. For example, run WP-01 tests with `python3 -m unittest discover -s tests/unit/wp01 -v`.
+
+Start each work-package branch at the same approved foundation revision. Keep package changes in the owned paths in CONTRACT.md. Coordinate changes to shared modules, dependencies, fixtures, tests, and documentation in a dedicated PR reviewed with the affected packages.
 
 ## Project documents
 
-- [Project proposal](iot_smart_traffic_light_control_-_project_proposal.docx) describes the original scope and architecture.
+- The original project proposal describes the scope and architecture and is distributed privately to team members.
 - [AGENTS.md](AGENTS.md) records standing instructions for development.
 - [REQUIREMENTS.md](REQUIREMENTS.md) describes the expected behavior and demo acceptance criteria.
 - [PLANS.md](PLANS.md) tracks development phases and completion.

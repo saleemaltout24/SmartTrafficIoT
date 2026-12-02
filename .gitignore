@@ -22,3 +22,7 @@ venv/
 # macOS and Word temporary files
 .DS_Store
 ~$*.docx
+
+# Privately distributed proposal and local review archive
+/iot_smart_traffic_light_control_-_project_proposal.docx
+/SmartTrafficIoT_Foundation_Review.zip
