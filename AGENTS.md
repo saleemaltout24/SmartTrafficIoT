@@ -1,7 +1,7 @@
 # Project instructions
 
 - Build a software-only simulation of one four-way intersection for the COM469 university project. Use Python, virtual IoT sensors, MQTT with Paho MQTT, a local Mosquitto broker, SQLite, and Streamlit.
-- Follow CONTRACT.md for interfaces, messages, timing, and package ownership. Use REQUIREMENTS.md for scope and PLANS.md for milestones. The five work packages are unassigned. Develop within package boundaries and update checklists when criteria are verified.
+- Follow CONTRACT.md for interfaces, messages, timing, and package ownership. Use REQUIREMENTS.md for scope and PLANS.md for milestones. The five work packages are unassigned. Develop within package boundaries. Report progress, completed checks, and blockers in your work-package pull request. Coordinate any changes to shared planning documents, including PLANS.md, with the team through a dedicated pull request.
 - Keep sensor simulation, traffic control, storage, and dashboard responsibilities separate. Prefer small functions, descriptive names, the Python standard library where practical, and clear local setup instructions.
 - Use simple, deterministic rules for green timing. Keep green durations bounded, enforce green-to-yellow-to-red transitions, and prevent conflicting approaches from receiving green simultaneously.
 - Import constants from config.py and types and MQTT validators from contracts.py. Validate decoded messages at the MQTT boundary and enforce run identity, freshness, and live command checks in the appropriate component.

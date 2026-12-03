@@ -15,6 +15,7 @@ Check an item when its result has been verified.
 - [x] Add shared constants, types, validators, dependency pins, and JSON fixtures.
 - [x] Run the broker-free foundation suite with `python -m unittest discover -s tests -p test_contracts.py -v`.
 - [x] Complete the independent technical review and approve the shared foundation for parallel development.
+- [x] Complete and approve the six team onboarding and independent development guides.
 - [ ] Start all five feature branches from the finalized foundation on `main`.
 - [ ] Develop and test each unassigned work package against CONTRACT.md from the same foundation revision.
 

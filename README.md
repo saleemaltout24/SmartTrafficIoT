@@ -2,6 +2,8 @@
 
 A COM469 university project to simulate one four-way intersection on a computer. Python virtual sensors will send vehicle counts and queue lengths through a local Mosquitto MQTT broker. A Python controller will use those readings to adjust green durations with predefined rules. SQLite will record readings and signal changes, and Streamlit will display live traffic conditions.
 
+**New to the project?** Begin with the [team onboarding guide](guides/START_HERE.md).
+
 ## Project status
 
 The shared development foundation has passed independent technical review and is approved for parallel development. [CONTRACT.md](CONTRACT.md) defines the interfaces, integration rules, and five unassigned work packages.
