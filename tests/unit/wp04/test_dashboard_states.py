@@ -147,7 +147,7 @@ class RenderTests(unittest.TestCase):
         view = dashboard.DashboardView(dashboard.STATE_WAITING_FOR_TICKS, "Run started", snapshot)
         fake_st = self.render(view)
         fake_st.info.assert_called_once()
-        fake_st.columns.assert_called_once_with(5)
+        fake_st.columns.assert_called_once_with(6)
 
     def test_active_snapshot_shows_run_summary(self):
         view = dashboard.DashboardView(dashboard.STATE_ACTIVE, "Live run.", make_complete_snapshot())
