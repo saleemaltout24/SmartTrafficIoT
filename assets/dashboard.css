@@ -1,6 +1,8 @@
 /* SmartTrafficIoT control-center theme (WP-04). Loaded once by dashboard.py. */
 .stApp { background: #0b1424; color: #e6edf7; color-scheme: dark; }
 [data-testid="stHeader"] { background: transparent; }
+/* Streamlit flashes "Running" on every one-second refresh. Hide it and the deploy button. */
+[data-testid="stStatusWidget"], [data-testid="stAppDeployButton"] { display: none; }
 .stApp .block-container { max-width: 1440px; padding: 1rem 2rem 3rem; }
 .stApp h1 { font-size: 1.9rem; letter-spacing: -0.01em; padding: 0; }
 .stApp h3 { font-size: 1.15rem; padding: 0.5rem 0 1rem; }
@@ -38,9 +40,10 @@
 
 /* Live intersection */
 .st-intersection { border: 1px solid #263957; border-radius: 16px; overflow: hidden; background: #10241f; margin-bottom: 1rem; }
-.st-intersection svg { display: block; width: 100%; height: auto; }
+/* The height limit keeps the whole junction on screen on small laptops. */
+.st-intersection svg { display: block; width: 100%; height: auto; max-height: max(320px, calc(100vh - 380px)); }
 .st-intersection.not-live svg .scene { filter: saturate(0.45) brightness(0.75); }
-.st-phase { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.6rem; margin-bottom: 0.6rem; }
+.st-phase { display: grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap: 0.6rem; margin-bottom: 0.6rem; }
 .st-phase div { background: #14213a; border: 1px solid #263957; border-radius: 12px; padding: 0.3rem 0.8rem; }
 .st-phase span { display: block; color: #a5b4c9; font-size: 0.8rem; }
 .st-phase strong { color: #f5f8fd; font-size: 0.95rem; }
