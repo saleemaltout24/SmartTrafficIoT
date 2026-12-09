@@ -1,0 +1,49 @@
+/* SmartTrafficIoT control-center theme (WP-04). Loaded once by dashboard.py. */
+.stApp { background: #0b1424; color: #e6edf7; color-scheme: dark; }
+[data-testid="stHeader"] { background: transparent; }
+/* Streamlit flashes "Running" on every one-second refresh. Hide it and the deploy button. */
+[data-testid="stStatusWidget"], [data-testid="stAppDeployButton"] { display: none; }
+.stApp .block-container { max-width: 1440px; padding: 1rem 2rem 3rem; }
+.stApp h1 { font-size: 1.9rem; letter-spacing: -0.01em; padding: 0; }
+.stApp h3 { font-size: 1.15rem; padding: 0.5rem 0 1rem; }
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label { color: #e6edf7; }
+.stApp [data-testid="stVerticalBlock"] { gap: 0.6rem; }
+.stApp h4 { font-size: 1.05rem; padding: 0 0 1rem; }
+.stApp [data-testid="stCaptionContainer"], .stApp [data-testid="stCaptionContainer"] p { color: #a5b4c9; opacity: 1; }
+
+/* A refresh must not fade the page while the next tick is drawn. */
+.stApp [data-stale="true"] { opacity: 1 !important; transition: none !important; }
+
+/* Cards */
+[data-testid="stMetric"] {
+  background: #14213a; border: 1px solid #263957; border-radius: 12px; padding: 0.4rem 0.9rem;
+}
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p { color: #a5b4c9; font-size: 0.85rem; }
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] div {
+  color: #f5f8fd; font-size: 1.3rem; font-weight: 600; line-height: 1.5; white-space: normal; overflow-wrap: anywhere;
+}
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] h4) {
+  background: #101b30; border-color: #263957; border-radius: 14px;
+}
+
+/* Road cards: plain numbers inside one bordered card */
+[data-testid="stColumn"] [data-testid="stColumn"] [data-testid="stMetric"] {
+  background: transparent; border: 0; padding: 0;
+}
+
+/* Status banners */
+[data-testid="stAlertContainer"] { background: #14213a; border: 1px solid #35507a; border-radius: 12px; padding: 0.5rem 0.9rem; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { border-color: #2fbf71; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { border-color: #f5b81c; background: #2b2411; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { border-color: #ef5350; background: #321719; }
+[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] code { color: #f5f8fd; background: transparent; }
+
+/* Live intersection */
+.st-intersection { border: 1px solid #263957; border-radius: 16px; overflow: hidden; background: #10241f; margin-bottom: 1rem; }
+/* The height limit keeps the whole junction on screen on small laptops. */
+.st-intersection svg { display: block; width: 100%; height: auto; max-height: max(320px, calc(100vh - 380px)); }
+.st-intersection.not-live svg .scene { filter: saturate(0.45) brightness(0.75); }
+.st-phase { display: grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap: 0.6rem; margin-bottom: 0.6rem; }
+.st-phase div { background: #14213a; border: 1px solid #263957; border-radius: 12px; padding: 0.3rem 0.8rem; }
+.st-phase span { display: block; color: #a5b4c9; font-size: 0.8rem; }
+.st-phase strong { color: #f5f8fd; font-size: 0.95rem; }
