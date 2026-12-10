@@ -1,5 +1,7 @@
 # SmartTrafficIoT
 
+[![Tests](https://github.com/saleemaltout24/SmartTrafficIoT/actions/workflows/tests.yml/badge.svg)](https://github.com/saleemaltout24/SmartTrafficIoT/actions/workflows/tests.yml)
+
 SmartTrafficIoT is a local IoT simulation of one four-way intersection, built for COM469. It compares fixed signal timing with a queue-based controller and lets you watch the same traffic model under both policies.
 
 A fixed green gives each direction predictable service, but it cannot respond to changing queues. This project tests whether a simple adjustment to green duration changes throughput, waiting time, and queue length while preserving safe signal sequencing. Seeded arrivals make the comparison repeatable.
@@ -49,11 +51,28 @@ Both modes alternate North–South and East–West, with 3 seconds of yellow and
 
 ## Run locally
 
-Install Python 3.10+, Git, and Mosquitto 2.x. Clone the repository and install the pinned Python dependencies.
+Install Python 3.10+, Git, and Mosquitto 2.x. On macOS and Linux, use the setup and startup scripts from the repository root.
 
 ```sh
 git clone https://github.com/saleemaltout24/SmartTrafficIoT.git
 cd SmartTrafficIoT
+./scripts/setup.sh
+./scripts/start.sh
+```
+
+Setup creates or reuses `.venv` and installs the pinned Python dependencies. The launcher starts the adaptive simulation with seed 42 and balanced traffic, and serves the dashboard at <http://127.0.0.1:8501>. The launcher reuses a local broker on port 1883 if it accepts unauthenticated MQTT connections, and it needs port 8501 free. Press Ctrl+C to stop the simulation and the services the launcher started.
+
+Pass any simulation option to the launcher. Run `./scripts/start.sh --help` to see the options. The dashboard uses the same database as the simulation, and a run with `--ticks` stops the launcher when the simulation finishes.
+
+```sh
+./scripts/start.sh --mode fixed --seed 7 --db demo.sqlite3 --arrivals 0.80 0.80 0.20 0.20
+```
+
+### Manual setup and startup
+
+From the repository root, create a virtual environment and install dependencies.
+
+```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -83,7 +102,7 @@ Use `--mode fixed` with the same seed and probabilities to compare policies. Omi
 
 ## Testing and reliability
 
-The completed integration regression recorded **281 passes, zero failures, and zero skips**. The suites cover message validation, deterministic arrivals and FIFO service, phase safety, stale sensor data, broker recovery, SQLite transactions, dashboard states, and clean shutdown.
+The completed integration regression recorded **281 passes, zero failures, and zero skips**. The GitHub Actions workflow runs these same suites on Ubuntu for pushes to `main` and pull requests targeting it. The suites cover message validation, deterministic arrivals and FIFO service, phase safety, stale sensor data, broker recovery, SQLite transactions, dashboard states, and clean shutdown.
 
 Run the standard-library `unittest` suites from the repository root. The live MQTT checks start their own brokers and need Mosquitto on your PATH and port 1883 free. These commands use a POSIX shell.
 

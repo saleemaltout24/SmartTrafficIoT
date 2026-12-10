@@ -1,0 +1,77 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SMARTTRAFFIC_BROKER_SMOKE: "1"
+      SMARTTRAFFIC_E2E: "1"
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Install Mosquitto and free the test port
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mosquitto
+          sudo systemctl stop mosquitto.service
+          command -v mosquitto
+          python - <<'PY'
+          import socket
+          import sys
+
+          from config import MQTT_PORT
+
+          with socket.socket() as listener:
+              try:
+                  listener.bind(("127.0.0.1", MQTT_PORT))
+              except OSError as error:
+                  sys.exit(f"Cannot reserve loopback MQTT port {MQTT_PORT} for tests: {error}")
+          PY
+
+      - name: Run contract, package, and full-system tests
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/unittest.log"
+          run_suite() {
+            local name="$1"
+            shift
+            echo "::group::$name"
+            local result=0
+            python -m unittest discover "$@" -v 2>&1 | tee "$log" || result=1
+            echo "::endgroup::"
+
+            if grep -Eq '^Ran 0 tests|^OK \(.*skipped=' "$log"; then
+              echo "::error::$name reported skipped tests or discovered no tests"
+              result=1
+            fi
+            return "$result"
+          }
+
+          # Live suites own port 1883 and run sequentially.
+          failed=0
+          run_suite "Shared contracts" -s tests -p test_contracts.py || failed=1
+          for package in wp01 wp02 wp03 wp04 wp05; do
+            run_suite "$package" -s "tests/unit/$package" || failed=1
+          done
+          run_suite "Full-system integration" -s tests/integration || failed=1
+          exit "$failed"
