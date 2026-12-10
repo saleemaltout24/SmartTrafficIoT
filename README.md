@@ -130,4 +130,4 @@ The model covers one isolated intersection with straight-through vehicle traffic
 | WP-02 | Mohammed Aboalnaaj | Traffic simulation and virtual sensors |
 | WP-03 | `darkrealmd` | MQTT communication and virtual actuators |
 | WP-04 | Yahya Sayidoğlu | Streamlit dashboard and visualization |
-| WP-05 | `dazai205` | SQLite storage, integration testing, and performance evaluation |
+| WP-05 | `Emran Rahil` | SQLite storage, integration testing, and performance evaluation |
