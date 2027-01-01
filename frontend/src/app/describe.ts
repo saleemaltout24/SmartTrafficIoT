@@ -22,7 +22,9 @@ export const HEALTH: Record<Status["health"], Label> = {
 };
 const HEALTH_ORDER: Status["health"][] = ["offline", "timeout", "stale", "warming", "ok"];
 
-export const EVENT_KIND: Record<Event["kind"], string> = { ambulance: "Ambulance", blockage: "Lane closure" };
+/** Accidents and closures are one kind in the contract (§6). This page marks accidents in the ID. */
+export const eventKind = ({ kind, event_id }: Pick<Event, "kind" | "event_id">): string =>
+  kind === "ambulance" ? "Ambulance" : event_id.startsWith("accident_") ? "Accident" : "Lane closure";
 export const EVENT_STATE: Record<Event["state"], Label> = {
   scheduled: { text: "Scheduled", tone: "neutral" },
   active: { text: "Active", tone: "warning" },

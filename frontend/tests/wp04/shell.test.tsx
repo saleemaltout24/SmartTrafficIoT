@@ -87,6 +87,6 @@ test("pages describe the committed frame", () => {
   expect(iot).toContain("North straight Red 1 1 0 km/h 0:01 80 m Yes");
   const rejected = eventsJson.find(e => e.reason === "overlap") as Event;
   expect(text(renderToStaticMarkup(<Events events={[rejected]} />)))
-    .toContain("block1 Lane closure Rejected North approach, middle lane 0:45 to 1:45 The lane was already closed");
+    .toContain("Lane closure block1 Rejected North approach, middle lane 0:45 to 1:45 The lane was already closed");
   expect(renderToStaticMarkup(<Events events={[]} />)).toContain("No events in this run");
 });

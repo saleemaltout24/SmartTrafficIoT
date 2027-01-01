@@ -1,11 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Source } from "../data/source";
 import { Analytics } from "../pages/Analytics";
+import { EventForm } from "../pages/EventForm";
 import { Events } from "../pages/Events";
 import { Iot } from "../pages/Iot";
 import { Live } from "../pages/Live";
 import { notice } from "./describe";
 import { useHistory } from "./history";
+import { useRequests } from "./requests";
 import { formatRoute, useRoute } from "./route";
 import { defaultRun, useRuns } from "./runs";
 import { Shell } from "./Shell";
@@ -18,6 +20,7 @@ export function App({ api, live, mock }: Source) {
   const { connection, frame, map, previous } = state;
 
   const history = useHistory(api, state);
+  const requests = useRequests(api, state.runId);
 
   // The address holds the chosen run. Without one, fill in the default once runs are known.
   useEffect(() => {
@@ -50,8 +53,9 @@ export function App({ api, live, mock }: Source) {
     }
     if (!frame || !map) return <Empty title="Waiting for the first update" />;
     if (route.page === "iot") return <Iot map={map} frame={frame} history={history} counts={state.counts} />;
-    if (route.page === "events") return <Events events={frame.events} />;
-    return <Live map={map} frame={frame} previous={previous} history={history} outdated={notice(state) !== null} />;
+    const form = <EventForm key={state.runId} state={state} map={map} requests={requests} />;
+    if (route.page === "events") return <Events events={frame.events} form={form} />;
+    return <Live map={map} frame={frame} previous={previous} history={history} outdated={notice(state) !== null} form={form} />;
   };
 
   return (

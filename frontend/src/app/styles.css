@@ -64,9 +64,13 @@ progress::-moz-progress-bar { background: var(--sign); }
 .notice-warning { background: #fff0c9; }
 .notice-critical { background: #fbdcdc; }
 
-.live { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
-.map { position: relative; display: flex; flex-direction: column; min-width: 0; background: #262b30; color: #e7ebee; border-radius: 6px; overflow: hidden; }
-.canvas { flex: 1 1 480px; min-height: 480px; position: relative; overflow: hidden; }
+.live, .with-side { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.with-side { align-items: start; }
+/* The wrapper limits how far the map follows the page: to the end of its own row. */
+.map-area { min-width: 0; }
+/* Stays in view beside the longer column, so an event can be watched as it is sent. */
+.map { position: sticky; top: 16px; display: flex; flex-direction: column; min-width: 0; background: #262b30; color: #e7ebee; border-radius: 6px; overflow: hidden; }
+.canvas { height: clamp(420px, calc(100dvh - 300px), 900px); position: relative; overflow: hidden; }
 .canvas canvas { position: absolute; inset: 0; display: block; }
 .canvas.outdated canvas { opacity: .45; }
 .map-failed { position: absolute; inset: 40% 16px auto; text-align: center; }
@@ -98,6 +102,7 @@ progress::-moz-progress-bar { background: var(--sign); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 7px 16px 7px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th:last-child, td:last-child { padding-right: 0; }
+.wraps td { white-space: normal; }
 thead th { color: var(--muted); font-weight: 400; font-size: .8rem; }
 tbody th { font-weight: 600; }
 tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
@@ -107,7 +112,8 @@ tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
 .empty p { margin-top: 10px; }
 
 @media (max-width: 1000px) {
-  .live { grid-template-columns: minmax(0, 1fr); }
+  .live, .with-side { grid-template-columns: minmax(0, 1fr); }
+  .map { position: relative; top: 0; }
   .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
 }
 @media (max-width: 760px) {
@@ -120,11 +126,10 @@ tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
   .bar { gap: 8px 24px; }
   main { padding: 12px; }
   .live { gap: 12px; }
-  .canvas { flex-basis: auto; height: 94vw; min-height: 0; max-height: 70vh; }
+  .canvas { height: min(94vw, 70vh); }
   .inspect { flex-basis: 100%; }
 }
 
-.decisions { grid-column: 1 / -1; }
 .green-time { position: relative; height: 8px; margin: 14px 0 6px; border-radius: 4px; background: #cfe9d4; }
 .green-time i { display: block; height: 100%; border-radius: 4px; background: #0f8f2b; }
 .green-time b { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink); }
@@ -140,3 +145,18 @@ tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
 .strip .cell-critical { height: 100%; background: var(--critical); }
 .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--asphalt); }
 tr.group:not(:first-child) > * { border-top: 1px solid #98a4af; }
+
+.event-form { display: grid; gap: 12px; }
+.event-form > label { display: grid; gap: 4px; color: var(--muted); font-size: .87rem; }
+.event-form select { width: 100%; font-size: 15px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
+.choices legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: .87rem; }
+.choices label { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.choices input { width: 16px; height: 16px; margin: 0; accent-color: var(--sign); }
+.primary { min-height: 42px; border-color: var(--sign); background: var(--sign); color: #fff; font-weight: 600; }
+.primary:hover:not(:disabled) { background: var(--sign-dark); color: #fff; }
+.primary:disabled { border-color: #b9c2cb; background: #e3e7eb; color: #5b6670; cursor: not-allowed; }
+.form-note { padding: 8px 10px; border-radius: 4px; background: #fff0c9; }
+.sent { display: grid; gap: 12px; margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.sent .status { margin-right: 6px; font-weight: 600; }
+.sent button { margin-top: 6px; }

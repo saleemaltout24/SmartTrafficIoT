@@ -32,7 +32,7 @@ export function SignalPanel({ plan, time, green }: { plan: Plan; time: number; g
 
 export function Decisions({ junctionId, greens, time }: { junctionId: string; greens: Green[]; time: number }) {
   return (
-    <Panel title={`Recent decisions at ${junctionId}`} className="decisions">
+    <Panel title={`Recent decisions at ${junctionId}`}>
       {greens.length === 0 ? <Empty title="No green signal yet" /> : (
         <Table label={`Recent decisions at ${junctionId}`} head={["Started", "Direction", "When chosen", "Green time", "Why it ended"]}>
           {greens.slice(-SHOWN).reverse().map(g => (
