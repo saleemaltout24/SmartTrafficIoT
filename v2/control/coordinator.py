@@ -104,6 +104,11 @@ class _Network:
                 raise RuntimeError(f"Invalid actuator plan for {j}")
             if (not enabled or tick == 0) and plan["state"] != "red":
                 raise RuntimeError(f"Expected verified red for {j}")
+            if plan["state"] == "green" and any(
+                plan["signals"][link["index"]] == "G" and link["id"] not in self.masks[j]
+                for link in self.junctions[j]["links"]
+            ):
+                raise RuntimeError(f"Ineligible green confirmation for {j}")
             accepted = commands.get(j)
             if plan["state"] == "green" and plan["since"] == tick:
                 if (accepted is None or accepted["action"] != "start"

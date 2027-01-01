@@ -533,3 +533,95 @@ class CoordinatorTests(unittest.TestCase):
     def assert_closed(self):
         for port in (self.bus, self.engine, self.api, self.store):
             port.close.assert_called_once_with()
+
+    def disruption(self, kind, lane, at, end, terminal):
+        self.scripted_extensions()
+        request = dict(event_id="incident", junction_id="J01", kind=kind, at=at, end=end,
+                       lane_id=lane, vehicle_id="em1" if kind == "ambulance" else None)
+        self.spec.update(scenario=kind, demand_id=kind+"_42", schedule=[request])
+
+        def snapshot(tick):
+            event = dict(request, state="scheduled", activated=None, resolved=None, reason=None)
+            if tick >= at:
+                event.update(state="active", activated=at)
+            if tick >= 14:
+                event.update(state=terminal, resolved=14)
+            return [event]
+
+        def events(tick, due):
+            self.assertEqual(due, snapshot(0) if tick == 0 else [])
+            return snapshot(tick)
+
+        def step(tick, plans):
+            obs = deepcopy(self.trace[1]["observations"][0])
+            obs["tick"] = tick
+            for sample in obs["samples"]:
+                count = 0
+                if sample["lane_id"] == "J01.N.in.1":
+                    count = 2
+                if sample["lane_id"] == "J01.E.in.1" and tick >= 4:
+                    count = 8
+                sample.update(queue=count, count=count, wait_s=tick if count else 0,
+                              exit_free_m=40, speed_mps=0)
+            # Passage is observed at the end of the crossing step.
+            after = snapshot(tick + 1 if kind == "ambulance" and tick == 13 else tick)
+            vehicles, outcomes = [], []
+            if kind == "ambulance" and tick >= at:
+                if tick < 15:
+                    vehicles.append(dict(id="em1", kind=kind, x=0, y=5*(12-tick), heading_deg=180,
+                                         speed_mps=5, lane_id=lane if tick < 13 else None, wait_s=0))
+                outcomes.append(dict(id="em1", kind=kind, origin="N", junction_id="J01",
+                                     scheduled=at, entered=at, passed=14 if tick >= 13 else None,
+                                     arrived=16 if tick >= 15 else None, wait_s=0))
+            return dict(confirmed=plans, observations=[obs], events=after,
+                        vehicles=vehicles, outcomes=outcomes)
+
+        self.engine.events.side_effect = events
+        self.engine.step.side_effect = step
+
+    def assert_recovery(self, terminal, frame):
+        self.assertEqual(self.execute()["state"], "finished")
+        self.assertEqual(len(self.frames()), 20)
+        self.assertEqual(self.api.committed.call_count, 20)
+        self.assertEqual(self.engine.step.call_count, 20)
+        self.assertEqual(self.frames()[frame-1]["events"][0]["state"], "active")
+        self.assertEqual(self.frames()[frame]["events"][0]["state"], terminal)
+        self.assertEqual([(cmd["tick"], cmd["action"], cmd["phase"])
+                          for cmd in self.commands() if cmd], [
+            (2, "start", "J01.PN"), (12, "extend", "J01.PN"), (13, "extend", "J01.PN"),
+            (14, "end", "J01.PN"), (19, "start", "J01.PE")])
+        self.assertEqual([f["statuses"][0]["plan"]["state"] for f in self.frames()],
+                         ["red"]*2 + ["green"]*12 + ["yellow"]*3 + ["red"]*2 + ["green"])
+        self.assert_closed()
+
+    def test_ambulance_passage_and_normal_recovery(self):
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        self.assert_recovery("passed", 13)
+        self.assertEqual(self.frames()[12]["vehicles"][0]["lane_id"], "J01.N.in.1")
+        self.assertEqual(self.frames()[13]["outcomes"][0]["passed"], 14)
+        self.assertEqual(self.frames()[-1]["outcomes"][0]["arrived"], 16)
+
+    def test_exit_blockage_and_restored_service(self):
+        self.disruption("blockage", "J01.W.out.1", 5, 14, "cleared")
+        self.assert_recovery("cleared", 14)
+        calls = self.actuators["J01"].advance.call_args_list
+        for tick in range(1, 20):
+            self.assertEqual("J01.E.T" in calls[tick].args[3], not 5 <= tick < 14)
+
+    def test_closure_on_lit_link_rejects_unsafe_actuator_hold_before_minimum(self):
+        self.disruption("blockage", "J01.N.in.1", 5, 14, "cleared")
+        with self.assertRaisesRegex(RuntimeError, "Ineligible green"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 5)
+        self.assertNotIn("J01.N.T", self.actuators["J01"].advance.call_args.args[3])
+        self.assert_closed()
+
+    def test_lost_ambulance_extension_cannot_reach_engine(self):
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        self.intercept(lambda batch: [(t, p) for t, p in batch if p.get("action") != "extend"])
+        # The scripted actuator incorrectly claims a successful extension.
+        with self.assertRaisesRegex(RuntimeError, "Unmatched extension"):
+            self.execute()
+        self.assertIsNone(self.commands()[12])
+        self.assertEqual(self.engine.step.call_count, 12)
+        self.assert_closed()

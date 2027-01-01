@@ -90,11 +90,82 @@ class AdaptiveTests(unittest.TestCase):
         cmd = self.decide(3, {"N0": (10, 10, 70, 7.99), "N1": (0, 1, 0, 8)})
         self.assertEqual(cmd["phase"], "J01.PN")
 
-    def test_no_ambulance_override(self):
+    def test_active_ambulance_precedes_counts_and_overdue_wait(self):
         active = fakes.fixture("events")[1]
-        self.assertIsNone(self.decide(45, {}, events=[active]))
-        cmd = self.decide(46, {"N0": (3, 3, 0, 80), "E1": (0, 1, 0, 80)}, events=[active])
-        self.assertEqual(cmd["phase"], "J01.PN")
+        self.assertEqual(self.decide(45, {}, events=[active])["phase"], "J01.PE")
+        demand = {"N0": (30, 30, 90, 80)}
+        self.assertEqual(self.decide(46, demand, events=[active])["phase"], "J01.PE")
+
+    def test_priority_by_activation_then_id_independent_of_order(self):
+        east = fakes.fixture("events")[1]
+        west = dict(east, lane_id="J01.W.in.0", event_id="a", vehicle_id="em2")
+        for tick, events in enumerate(([east, west], [west, east]), 45):
+            self.assertEqual(self.decide(tick, {}, events=events)["phase"], "J01.PW")
+        later = dict(west, activated=46)
+        self.assertEqual(self.decide(47, {}, events=[later, east])["phase"], "J01.PE")
+        blocked = {"E1": (1, 1, 0, 7.99)}
+        self.assertEqual(self.decide(48, blocked, events=[east, later])["phase"], "J01.PW")
+
+    def test_scheduled_foreign_future_and_terminal_events(self):
+        scheduled, active, passed, rejected, *rest = fakes.fixture("events")
+        foreign = dict(active, junction_id="J02", lane_id="J02.E.in.1")
+        for tick, event in [(44, active), (45, scheduled), (46, rejected), (47, foreign),
+                            (48, dict(active, activated=50)), (62, passed),
+                            (180, active), (181, rest[-1])]:
+            with self.subTest(tick=tick):
+                self.assertIsNone(self.decide(tick, {}, events=[event]))
+
+    def test_conflicting_emergency_waits_for_minimum_and_clearance(self):
+        east = dict(fakes.fixture("events")[1], at=5, activated=5)
+        demand = {"N0": (40, 40, 90, 80)}
+        for tick in range(5, 12):
+            self.assertIsNone(self.decide(tick, demand, self.green, [east]))
+        self.assertEqual(self.decide(12, demand, self.green, [east])["action"], "end")
+        for tick in range(13, 18):
+            plan = self.frames[tick-1]["statuses"][0]["plan"]
+            cmd = self.decide(tick, demand, plan, [east])
+            if tick < 17:
+                self.assertIsNone(cmd)
+            else:
+                self.assertEqual(cmd["phase"], "J01.PE")
+
+    def test_compatible_priority_stale_input_maximum_and_reselection(self):
+        north = dict(fakes.fixture("events")[1], at=4, activated=4, lane_id="J01.N.in.1")
+        demand = {"E0": (1, 1, 80, 40)}
+        obs, status = self.inputs(12, demand, self.green)
+        self.assertIsNone(self.controller.decide(12, dict(obs, tick=10), status, [north]))
+        for tick in range(12, 42):
+            cmd = self.decide(tick, demand, dict(self.green, until=tick), [north])
+            self.assertEqual((cmd["action"], cmd["duration_s"]), ("extend", 0))
+        self.assertIsNone(self.decide(42, demand, dict(self.green, until=42), [north]))
+        ready = dict(self.red, epoch=3, since=45, until=47, cause="clearance")
+        self.assertEqual(self.decide(47, demand, ready, [north])["phase"], "J01.PN")
+        passed = dict(north, state="passed", resolved=48)
+        self.assertEqual(self.decide(48, demand, ready, [passed])["phase"], "J01.PE")
+
+    def test_unlit_priority_link_requires_new_phase(self):
+        north = dict(fakes.fixture("events")[1], at=5, activated=5, lane_id="J01.N.in.1")
+        partial = dict(self.green, signals="Grrrrrrrrrrr")
+        cmd = self.decide(12, {"N0": (1, 1, 1, 40)}, partial, [north])
+        self.assertEqual(cmd["action"], "end")
+
+    def test_exact_route_closure_capacity_and_restoration(self):
+        east = fakes.fixture("events")[1]
+        demand = {"N0": (1, 1, 65, 40), "E0": (5, 5, 0, 40)}
+        for tick, lane in enumerate(("J01.E.in.1", "J01.W.out.1"), 45):
+            closure = dict(self.closure, lane_id=lane)
+            self.assertEqual(self.decide(tick, demand, events=[east, closure])["phase"], "J01.PN")
+        demand["E1"] = (0, 0, 0, 7.99)
+        self.assertEqual(self.decide(47, demand, events=[east])["phase"], "J01.PN")
+        demand["E1"] = (0, 0, 0, 8)
+        cleared = dict(closure, state="cleared", resolved=105)
+        self.assertEqual(self.decide(105, demand, events=[east, cleared])["phase"], "J01.PE")
+
+    def test_passage_restores_longest_overdue_wait(self):
+        active, passed = fakes.fixture("events")[1:3]
+        demand = {"N1": (20, 20, 60, 80), "W1": (1, 1, 75, 40)}
+        self.assertEqual(self.decide(61, demand, events=[active])["phase"], "J01.PE")
+        self.assertEqual(self.decide(62, demand, events=[passed])["phase"], "J01.PW")
 
     def test_minimum_and_early_end(self):
         later_deadline = dict(self.green, until=20)

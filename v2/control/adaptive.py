@@ -24,6 +24,7 @@ def adaptive_request(
     available = set(eligible(junction, observation, events))
     samples = {sample["lane_id"]: sample for sample in observation["samples"]}
     groups: dict[str, list[Sample]] = {phase: [] for phase in order}
+    routes: dict[str, tuple[str, bool]] = {}
     lit_demand = False
     lost_link = False
     for link in junction["links"]:
@@ -33,16 +34,32 @@ def adaptive_request(
             continue
         lane = samples[link["from_lane"]]
         road = link["id"].split(".")[1]
-        groups[f"{junction['id']}.P{road}"].append(lane)
+        phase = f"{junction['id']}.P{road}"
+        groups[phase].append(lane)
+        routes[link["from_lane"]] = phase, lit
         if lit and lane["count"]:
             lit_demand = True
 
-    # max preserves insertion order on ties. Include empty eligible lanes in D.
-    candidates = {phase: _rank(lanes) for phase, lanes in groups.items()
-                  if any(lane["count"] for lane in lanes)}
-    if plan["state"] == "red" and len(candidates) > 1 and exhausted is not None:
-        candidates.pop(exhausted, None)
-    winner = max(candidates, key=candidates.__getitem__, default=None)
+    # WP-02 verifies vehicle identity, route and presence at this boundary.
+    # Each inbound lane maps to exactly one movement in the frozen manifest.
+    priority = min(
+        (event for event in events
+         if event["kind"] == "ambulance" and event["state"] == "active"
+         and event["junction_id"] == junction["id"] and event["lane_id"] in routes
+         and event["activated"] is not None and event["activated"] <= tick < event["end"]),
+        key=lambda event: (event["activated"], event["event_id"]),
+        default=None,
+    )
+    if priority is not None:
+        # Another lit movement on the same approach cannot serve this vehicle.
+        winner, lit_demand = routes[priority["lane_id"]]
+    else:
+        # max preserves insertion order on ties. Include empty eligible lanes in D.
+        candidates = {phase: _rank(lanes) for phase, lanes in groups.items()
+                      if any(lane["count"] for lane in lanes)}
+        if plan["state"] == "red" and len(candidates) > 1 and exhausted is not None:
+            candidates.pop(exhausted, None)
+        winner = max(candidates, key=candidates.__getitem__, default=None)
 
     if plan["state"] == "red":
         if tick >= plan["until"] and winner is not None:
