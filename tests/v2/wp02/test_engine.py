@@ -4,9 +4,10 @@ from unittest.mock import Mock, patch
 
 import traci.constants as tc
 
+from tests.v2.foundation import fakes
 from tests.v2.foundation.fakes import fixture
 from v2.shared import config, ports, types
-from v2.shared.validation import matches, validate
+from v2.shared.validation import eligible, fresh_observation, matches, validate
 from v2.simulation import Engine
 from v2.simulation.network import ALL_RED, JUNCTION
 
@@ -195,34 +196,76 @@ class AdapterTests(unittest.TestCase):
 
 
 class NativeReplay(unittest.TestCase):
+    def _check_live_measurements(self, client, observation, vehicles):
+        """Compare E2-based samples with SUMO's independent lane and vehicle APIs."""
+        self.assertEqual(len(observation["samples"]), 12)
+        for sample in observation["samples"]:
+            lane = config.sumo_lane(sample["lane_id"])
+            self.assertEqual(sample["count"], client.lane.getLastStepVehicleNumber(lane))
+            self.assertEqual(sample["queue"], client.lane.getLastStepHaltingNumber(lane))
+            speed = client.lane.getLastStepMeanSpeed(lane) if sample["count"] else 0
+            self.assertAlmostEqual(sample["speed_mps"], speed)
+        self.assertEqual([v["id"] for v in vehicles], sorted(client.vehicle.getIDList()))
+        for v in vehicles:
+            self.assertEqual((v["x"], v["y"]), client.vehicle.getPosition(v["id"]))
+            self.assertEqual(v["heading_deg"], client.vehicle.getAngle(v["id"]))
+            self.assertEqual(v["speed_mps"], client.vehicle.getSpeed(v["id"]))
+
+    def _echo(self, bus, run, suffix, payload):
+        topic = config.topic(run, JUNCTION, suffix)
+        bus.publish(topic, payload)
+        (received, echo), = bus.drain()
+        self.assertEqual(received, topic)
+        self.assertEqual(echo, payload)
+        self.assertTrue(validate(topic, echo))
+        return echo
+
     def test_shared_plan_trace_in_sumo(self):
         engine = Engine()
         self.addCleanup(engine.close)
-        self.assertEqual(engine.reset(fixture("spec")), fixture("map"))
+        spec = fixture("spec")
+        run = spec["run_id"]
+        network = engine.reset(spec)
+        self.assertEqual(network, fixture("map"))
+        junction, = network["junctions"]
+        actuator = fakes.Actuator(junction, run)
+        controller = fakes.Controller(spec["policy"], junction)
+        bus, store, api = fakes.Bus(), fakes.Store(":memory:"), fakes.Api()
+        bus.start(run, network)
+        self.addCleanup(bus.close)
+        observation = status = None
         for tick in range(len(FRAMES)):
-            self.assertEqual(engine.events(tick, []), [])
-            result = engine.step(tick, [plan(tick)])
+            events = engine.events(tick, [])
+            self.assertEqual(events, [])
+            mask, command = [], None
+            if tick:
+                self.assertTrue(fresh_observation(observation, run, JUNCTION, tick))
+                mask = eligible(junction, observation, events)
+                command = controller.decide(tick, observation, status, events)
+                if command:
+                    command = self._echo(bus, run, "command", command)
+            approved = actuator.advance(tick, True, tick > 0, mask, command)
+            result = engine.step(tick, [approved])
             self.assertTrue(matches(result, types.Result))
             self.assertEqual(result["confirmed"], [plan(tick)])
-            observation, = result["observations"]
-            topic = config.topic(fixture("spec")["run_id"], JUNCTION, "sensors")
-            self.assertTrue(validate(topic, observation))
+            # Keep only the fixture's clock and status envelope. All simulated
+            # contents handed to storage and the API must come from this run.
+            status = FRAMES[tick]["statuses"][0] | {"plan": result["confirmed"][0]}
+            frame = FRAMES[tick] | {"statuses": [status]}
+            for key in ("observations", "vehicles", "outcomes", "events"):
+                frame[key] = result[key]
+            self.assertTrue(matches(frame, types.Frame))
+            store.write(frame)
+            api.committed(store.latest(run))
+            api.committed.assert_called_with(frame)
+            self._echo(bus, run, "status", status)
+            observation = self._echo(bus, run, "sensors", frame["observations"][0])
             self.assertEqual(observation["tick"], tick)
-            self.assertEqual(len(observation["samples"]), 12)
-            # Independently compare E2-based samples with SUMO's lane and vehicle APIs.
-            client = engine._connection
-            for sample in observation["samples"]:
-                lane = config.sumo_lane(sample["lane_id"])
-                self.assertEqual(sample["count"], client.lane.getLastStepVehicleNumber(lane))
-                self.assertEqual(sample["queue"], client.lane.getLastStepHaltingNumber(lane))
-                speed = client.lane.getLastStepMeanSpeed(lane) if sample["count"] else 0
-                self.assertAlmostEqual(sample["speed_mps"], speed)
-            self.assertEqual([v["id"] for v in result["vehicles"]], sorted(client.vehicle.getIDList()))
-            for v in result["vehicles"]:
-                self.assertEqual((v["x"], v["y"]), client.vehicle.getPosition(v["id"]))
-                self.assertEqual(v["heading_deg"], client.vehicle.getAngle(v["id"]))
-                self.assertEqual(v["speed_mps"], client.vehicle.getSpeed(v["id"]))
+            self._check_live_measurements(engine._connection, observation, result["vehicles"])
         self.assertTrue(any(o["passed"] is not None and o["arrived"] is None
                             for o in result["outcomes"]))
+        self.assertEqual(api.committed.call_count, spec["horizon"])
+        self.assertEqual(controller.decide.call_count, spec["horizon"] - 1)
+        self.assertEqual(actuator.advance.call_count, spec["horizon"])
         engine.red()
         engine.close()
