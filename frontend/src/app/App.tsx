@@ -5,6 +5,7 @@ import { Events } from "../pages/Events";
 import { Iot } from "../pages/Iot";
 import { Live } from "../pages/Live";
 import { notice } from "./describe";
+import { useHistory } from "./history";
 import { formatRoute, useRoute } from "./route";
 import { defaultRun, useRuns } from "./runs";
 import { Shell } from "./Shell";
@@ -15,6 +16,8 @@ export function App({ api, live, mock }: Source) {
   const { runs, error, reload } = useRuns(api);
   const state = useSyncExternalStore(live.subscribe, live.getState);
   const { connection, frame, map, previous } = state;
+
+  const history = useHistory(api, state);
 
   // The address holds the chosen run. Without one, fill in the default once runs are known.
   useEffect(() => {
@@ -46,9 +49,9 @@ export function App({ api, live, mock }: Source) {
       return <Empty title="No runs yet"><p>Start a run from the controller and it will appear here.</p></Empty>;
     }
     if (!frame || !map) return <Empty title="Waiting for the first update" />;
-    if (route.page === "iot") return <Iot frame={frame} counts={state.counts} />;
+    if (route.page === "iot") return <Iot map={map} frame={frame} history={history} counts={state.counts} />;
     if (route.page === "events") return <Events events={frame.events} />;
-    return <Live map={map} frame={frame} previous={previous} outdated={notice(state) !== null} />;
+    return <Live map={map} frame={frame} previous={previous} history={history} outdated={notice(state) !== null} />;
   };
 
   return (

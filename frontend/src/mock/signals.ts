@@ -8,6 +8,7 @@ const MAX_GREEN = 40;
 const FIXED_GREEN = 30;
 const YELLOW = 3;
 const ALL_RED = 2;
+const FAULT_HOLD = 3;
 const OVERDUE = 60;
 const MIN_EXIT_M = 8;
 
@@ -25,9 +26,14 @@ export class Signals {
     };
   }
 
-  /** `samples` are the previous tick's readings, or null at startup. */
-  advance(tick: number, samples: Sample[] | null, events: Event[]): Plan {
+  /** `samples` are the previous tick's readings, or null at startup and while they are stale. */
+  advance(tick: number, samples: Sample[] | null, events: Event[], critical = false): Plan {
     this.plan = { ...this.plan, ack_id: null };
+    if (critical) {
+      // Every critical tick pushes the release back, so two healthy red ticks must follow.
+      if (this.plan.state !== "red") this.enter(tick, "red", FAULT_HOLD, "r".repeat(12), "fault");
+      return this.plan = { ...this.plan, until: tick + FAULT_HOLD };
+    }
     const { plan } = this;
     const closed = new Set(events.filter(e => e.kind === "blockage" && e.state === "active").map(e => e.lane_id));
     const open = this.junction.links.filter(l => !closed.has(l.from_lane) && !closed.has(l.to_lane));
@@ -43,6 +49,7 @@ export class Signals {
       // brings exit_free_m below 8 m, and would otherwise end nearly every mock green at once.
       if (lit.some(i => !open.some(l => l.index === i))) return clear("ineligible");
       const elapsed = tick - plan.since;
+      if (!samples && elapsed >= MIN_GREEN) return clear("stale");
       if (this.policy === "adaptive_v2" && elapsed >= MIN_GREEN && samples) {
         const winner = this.winner(this.candidates(open, readings, events));
         const current = winner?.road === this.served && winner.links.some(

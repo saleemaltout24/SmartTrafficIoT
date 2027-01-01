@@ -123,3 +123,20 @@ tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
   .canvas { flex-basis: auto; height: 94vw; min-height: 0; max-height: 70vh; }
   .inspect { flex-basis: 100%; }
 }
+
+.decisions { grid-column: 1 / -1; }
+.green-time { position: relative; height: 8px; margin: 14px 0 6px; border-radius: 4px; background: #cfe9d4; }
+.green-time i { display: block; height: 100%; border-radius: 4px; background: #0f8f2b; }
+.green-time b { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink); }
+.hint { color: var(--muted); font-size: .87rem; font-variant-numeric: tabular-nums; }
+.why { margin-top: 10px; }
+.link-state { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.link-state .status { font-weight: 600; }
+.strip { display: flex; align-items: flex-end; gap: 2px; height: 24px; margin: 12px 0 8px; }
+.strip i { flex: 0 1 12px; height: 50%; border-radius: 1px; }
+.strip .cell-good { background: var(--good); }
+.strip .cell-neutral { background: #a3adb7; }
+.strip .cell-warning { height: 75%; background: var(--warning); }
+.strip .cell-critical { height: 100%; background: var(--critical); }
+.dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--asphalt); }
+tr.group:not(:first-child) > * { border-top: 1px solid #98a4af; }

@@ -1,12 +1,15 @@
-import type { Frame, Map as NetworkMap, Plan, Sample } from "../../shared/types";
-import { clock, phaseText, ROAD } from "../app/describe";
+import type { Frame, Map as NetworkMap, Sample } from "../../shared/types";
+import { clock, ROAD } from "../app/describe";
+import { greens, type Moment } from "../app/history";
 import { Panel, Table } from "../app/ui";
 import { MapView } from "../map/MapView";
+import { Decisions, SignalPanel } from "./Signals";
 
-interface Props { map: NetworkMap; frame: Frame; previous: Frame | null; outdated: boolean }
+interface Props { map: NetworkMap; frame: Frame; previous: Frame | null; history: Moment[]; outdated: boolean }
 
-export function Live({ map, frame, previous, outdated }: Props) {
+export function Live({ map, frame, previous, history, outdated }: Props) {
   const samples = frame.observations.flatMap(o => o.samples);
+  const junctions = frame.statuses.map(({ junction_id, plan }) => ({ id: junction_id, plan, greens: greens(history, junction_id) }));
   const figures: [string, string | number][] = [
     ["Vehicles on the map", frame.vehicles.length],
     ["Queued", sum(samples, "queue")],
@@ -17,10 +20,8 @@ export function Live({ map, frame, previous, outdated }: Props) {
     <div className="live">
       <MapView map={map} frame={frame} previous={previous} outdated={outdated} />
       <div className="side">
-        {frame.statuses.map(({ junction_id, plan }) => (
-          <Panel key={junction_id} title={`Signals at ${junction_id}`}>
-            <Signal plan={plan} time={frame.time_s} />
-          </Panel>
+        {junctions.map(j => (
+          <SignalPanel key={j.id} plan={j.plan} time={frame.time_s} green={j.greens.find(g => g.start === j.plan.since)} />
         ))}
         <Panel title="Right now">
           <dl className="figures">
@@ -43,17 +44,7 @@ export function Live({ map, frame, previous, outdated }: Props) {
           </Panel>
         ))}
       </div>
-    </div>
-  );
-}
-
-function Signal({ plan, time }: { plan: Plan; time: number }) {
-  return (
-    <div className="signal">
-      <i className={`lamp lamp-${plan.state}`} aria-hidden="true" />
-      <p><strong>{phaseText(plan)}</strong>
-        {/* The deadline is when the controller may decide, not a promise of green (§8). */}
-        <span>Next decision possible in {Math.max(0, plan.until - time)} s</span></p>
+      {junctions.map(j => <Decisions key={j.id} junctionId={j.id} greens={j.greens} time={frame.time_s} />)}
     </div>
   );
 }

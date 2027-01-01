@@ -57,8 +57,22 @@ export function laneName(laneId: string): string {
 
 export function phaseText(plan: Plan): string {
   if (plan.state === "red") return "All directions red";
-  return `${ROAD[plan.phase!.slice(-1) as Road]} ${plan.state}`;
+  return `${roadOf(plan.phase!)} ${plan.state}`;
 }
+
+export const roadOf = (phase: string): string => ROAD[phase.slice(-1) as Road];
+
+/** Why the junction entered its present state (§3, §5). */
+export const CAUSE: Record<Plan["cause"], string> = {
+  startup: "Starting with every signal red",
+  start: "Chosen by the controller",
+  deadline: "Its green time ran out",
+  end: "The controller ended it",
+  ineligible: "A lane closed or its exit filled up",
+  stale: "Sensor readings were out of date",
+  fault: "Safety stop after a control fault",
+  clearance: "Clearing the junction before the next green",
+};
 
 export function runName({ spec, state, started_at }: RunInfo): string {
   const time = new Date(started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

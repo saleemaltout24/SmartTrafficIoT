@@ -78,12 +78,13 @@ test("wording", () => {
 });
 
 test("pages describe the committed frame", () => {
-  const liveText = text(renderToStaticMarkup(<Live map={network} frame={frames[11]} previous={null} outdated={false} />));
+  const liveText = text(renderToStaticMarkup(<Live map={network} frame={frames[11]} previous={null} history={frames.slice(0, 12)} outdated={false} />));
   expect(liveText).toContain("North green Next decision possible in 0 s");
   expect(liveText).toContain("East 1 1 0:02");
   expect(liveText).toContain("Completed trips 1");
-  const iot = text(renderToStaticMarkup(<Iot frame={frames[0]} counts={live().counts} />));
-  expect(iot).toContain("J01 Starting up 12 0:01");
+  const iot = text(renderToStaticMarkup(<Iot map={network} frame={frames[0]} history={frames.slice(0, 1)} counts={live().counts} />));
+  expect(iot).toContain("Starting up The first readings are on their way.");
+  expect(iot).toContain("North straight Red 1 1 0 km/h 0:01 80 m Yes");
   const rejected = eventsJson.find(e => e.reason === "overlap") as Event;
   expect(text(renderToStaticMarkup(<Events events={[rejected]} />)))
     .toContain("block1 Lane closure Rejected North approach, middle lane 0:45 to 1:45 The lane was already closed");

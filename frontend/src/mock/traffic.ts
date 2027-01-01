@@ -20,6 +20,9 @@ const DEMAND: Record<Spec["scenario"], number[]> = {
   ambulance: [0.3, 0.3, 0.3, 0.3], blockage: [0.3, 0.3, 0.3, 0.3],
 };
 
+/** Control inputs are unhealthy for ticks `from` up to, not including, `to`. */
+export interface Trouble { health: "stale" | "timeout" | "offline"; from: number; to: number }
+
 /** One movement from map edge to map edge. Every exit lane is fed by one link, so nothing merges. */
 interface Track { fromLane: string; toLane: string; points: number[][]; at: number[]; stop: number; exit: number; end: number }
 interface Car { id: string; kind: Kind; link: number; s: number; v: number; waited: number; stoppedFor: number; passed: boolean }
@@ -39,7 +42,8 @@ export class Traffic {
   private samples: Sample[] | null = null;
   private readonly junctionId: string;
 
-  constructor(private readonly spec: Spec, map: NetworkMap, private readonly startedAt: number) {
+  constructor(private readonly spec: Spec, map: NetworkMap, private readonly startedAt: number,
+              private readonly troubles: Trouble[] = []) {
     const [junction] = map.junctions;
     this.junctionId = junction.id;
     this.horizon = spec.horizon;
@@ -61,8 +65,9 @@ export class Traffic {
   step(): Frame {
     const { tick } = this;
     this.events = this.events.map(e => this.transition(e, tick));
-    const health: Status["health"] = tick === 0 ? "warming" : "ok";
-    const plan = this.signals.advance(tick, this.samples, this.events);
+    const trouble = this.troubles.find(f => f.from <= tick && tick < f.to)?.health;
+    const health: Status["health"] = trouble ?? (tick === 0 ? "warming" : "ok");
+    const plan = this.signals.advance(tick, trouble ? null : this.samples, this.events, trouble === "offline");
     for (; this.departures[this.next]?.second === tick; this.next++) this.schedule(this.departures[this.next]);
     this.insert(tick);
     for (let i = 0; i < 1 / SUBSTEP; i++) this.cars.forEach((cars, link) => this.move(cars, link, plan));

@@ -4,9 +4,11 @@ import type { ApiError, Frame, Request, RunInfo, Scenario, Spec, StreamMessage }
 import type { Fetch } from "../data/api";
 import type { OpenSocket, Socket } from "../data/live";
 import { buildMap } from "./map";
-import { Traffic } from "./traffic";
+import { Traffic, type Trouble } from "./traffic";
 
 const LIVE_HORIZON = 600;
+/** The uneven run also shows late readings, then a lost broker, and the safe reaction to both. */
+const TROUBLES: Trouble[] = [{ health: "stale", from: 60, to: 75 }, { health: "offline", from: 130, to: 136 }];
 const SCENARIOS: Scenario[] = ["balanced", "uneven", "ambulance", "blockage", "low"];
 
 /** Faults to inject into the stream, for tests and for demonstrating recovery. */
@@ -27,7 +29,7 @@ class MockRun {
       spec, state: "running", started_at: new Date(startedAt).toISOString(), ended_at: null, reason: null,
       revision: "mock", sumo_version: "mock", input_hash: "0".repeat(64),
     };
-    this.traffic = new Traffic(spec, buildMap(), startedAt);
+    this.traffic = new Traffic(spec, buildMap(), startedAt, spec.scenario === "uneven" ? TROUBLES : []);
     for (const request of spec.schedule) this.requests.set(request.event_id, JSON.stringify(request));
   }
 
