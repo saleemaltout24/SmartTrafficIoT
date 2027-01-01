@@ -65,7 +65,19 @@ progress::-moz-progress-bar { background: var(--sign); }
 .notice-critical { background: #fbdcdc; }
 
 .live { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
-.map { min-height: 480px; display: grid; place-items: center; padding: 16px; text-align: center; background: var(--asphalt); color: #dfe4e9; border-radius: 6px; }
+.map { position: relative; display: flex; flex-direction: column; min-width: 0; background: #262b30; color: #e7ebee; border-radius: 6px; overflow: hidden; }
+.canvas { flex: 1 1 480px; min-height: 480px; position: relative; overflow: hidden; }
+.canvas canvas { position: absolute; inset: 0; display: block; }
+.canvas.outdated canvas { opacity: .45; }
+.map-failed { position: absolute; inset: 40% 16px auto; text-align: center; }
+.map-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 10px 14px; background: #1b1f23; }
+.inspect { flex: 1 1 60%; min-height: 2.9em; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; flex-basis: 100%; margin: 0; padding: 0; list-style: none; font-size: .85rem; color: #bcc5cc; }
+.legend li { display: flex; align-items: center; gap: 7px; }
+.swatch { flex: none; width: 18px; height: 10px; font: 700 20px/10px sans-serif; }
+.swatch.ring { width: 14px; height: 14px; border: 2px solid; border-radius: 50%; }
+.swatch.cross { width: auto; }
+.swatch.path { height: 4px; }
 .side, .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panel { padding: 14px 16px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
 .panel h2 { margin-bottom: 10px; }
@@ -108,5 +120,6 @@ tbody tr:last-child > * { border-bottom: 0; padding-bottom: 0; }
   .bar { gap: 8px 24px; }
   main { padding: 12px; }
   .live { gap: 12px; }
-  .map { min-height: min(92vw, 60vh); }
+  .canvas { flex-basis: auto; height: 94vw; min-height: 0; max-height: 70vh; }
+  .inspect { flex-basis: 100%; }
 }

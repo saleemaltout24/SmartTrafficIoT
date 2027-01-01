@@ -11,6 +11,7 @@ import { Iot } from "../../src/pages/Iot";
 import { Live } from "../../src/pages/Live";
 import eventsJson from "../../../tests/v2/fixtures/events.json";
 import framesJson from "../../../tests/v2/fixtures/frames.json";
+import network from "../../../tests/v2/fixtures/map.json";
 import runJson from "../../../tests/v2/fixtures/run.json";
 
 const frames = framesJson as Frame[];
@@ -77,7 +78,7 @@ test("wording", () => {
 });
 
 test("pages describe the committed frame", () => {
-  const liveText = text(renderToStaticMarkup(<Live frame={frames[11]} />));
+  const liveText = text(renderToStaticMarkup(<Live map={network} frame={frames[11]} previous={null} outdated={false} />));
   expect(liveText).toContain("North green Next decision possible in 0 s");
   expect(liveText).toContain("East 1 1 0:02");
   expect(liveText).toContain("Completed trips 1");

@@ -1,8 +1,11 @@
-import type { Frame, Plan, Sample } from "../../shared/types";
+import type { Frame, Map as NetworkMap, Plan, Sample } from "../../shared/types";
 import { clock, phaseText, ROAD } from "../app/describe";
 import { Panel, Table } from "../app/ui";
+import { MapView } from "../map/MapView";
 
-export function Live({ frame }: { frame: Frame }) {
+interface Props { map: NetworkMap; frame: Frame; previous: Frame | null; outdated: boolean }
+
+export function Live({ map, frame, previous, outdated }: Props) {
   const samples = frame.observations.flatMap(o => o.samples);
   const figures: [string, string | number][] = [
     ["Vehicles on the map", frame.vehicles.length],
@@ -12,7 +15,7 @@ export function Live({ frame }: { frame: Frame }) {
   ];
   return (
     <div className="live">
-      <section className="map" aria-label="Intersection map"><p>The live intersection map arrives in Phase 3.</p></section>
+      <MapView map={map} frame={frame} previous={previous} outdated={outdated} />
       <div className="side">
         {frame.statuses.map(({ junction_id, plan }) => (
           <Panel key={junction_id} title={`Signals at ${junction_id}`}>

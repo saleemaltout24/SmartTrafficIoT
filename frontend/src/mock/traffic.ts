@@ -3,6 +3,7 @@
 import type {
   Event, Frame, Kind, Map as NetworkMap, Observation, Outcome, Plan, Request, Sample, Spec, Status, Vehicle,
 } from "../../shared/types";
+import { connector, direction } from "../map/geometry";
 import { ROADS } from "./map";
 import { Signals } from "./signals";
 
@@ -206,28 +207,12 @@ function safeSpeed(gap: number, leaderSpeed: number): number {
 }
 
 function track(fromLane: string, toLane: string, inbound: number[][], outbound: number[][]): Track {
-  const a = inbound.at(-1)!;
-  const d = outbound[0];
-  const pull = 0.55 * Math.hypot(d[0] - a[0], d[1] - a[1]);
-  const [u, w] = [direction(inbound.at(-2)!, a), direction(d, outbound[1])];
-  const b = [a[0] + u[0] * pull, a[1] + u[1] * pull];
-  const c = [d[0] - w[0] * pull, d[1] - w[1] * pull];
-  const curve = Array.from({ length: 15 }, (_, i) => {
-    const t = (i + 1) / 16;
-    const weights = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3];
-    return [0, 1].map(axis => [a, b, c, d].reduce((sum, p, k) => sum + weights[k] * p[axis], 0));
-  });
-  const points = [...inbound, ...curve, ...outbound];
+  const points = [...inbound, ...connector(inbound, outbound), ...outbound];
   const at = [0];
   for (let i = 1; i < points.length; i++) {
     at.push(at[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
   }
   return { fromLane, toLane, points, at, stop: at[inbound.length - 1], exit: at[points.length - outbound.length], end: at.at(-1)! };
-}
-
-function direction(from: number[], to: number[]): number[] {
-  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  return [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
 }
 
 function locate({ points, at }: Track, s: number): { x: number; y: number; heading: number } {
