@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/analytics", "shared/types.ts", "shared/analytics.ts", "tests/analytics"]
+}

@@ -1,0 +1,5 @@
+[
+  {"policy": "fixed", "scheduled": 2, "inserted": 2, "passed": 1, "arrived": 1},
+  {"policy": "adaptive_v1", "scheduled": 2, "inserted": 2, "passed": 1, "arrived": 1},
+  {"policy": "adaptive_v2", "scheduled": 2, "inserted": 2, "passed": 1, "arrived": 1}
+]

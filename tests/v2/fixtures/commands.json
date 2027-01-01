@@ -1,0 +1,5 @@
+[
+  {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "command_id": "J01_2", "epoch": 0, "action": "start", "phase": "J01.PN", "duration_s": 10},
+  {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 12, "command_id": "J01_12", "epoch": 1, "action": "end", "phase": "J01.PN", "duration_s": 0},
+  {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 17, "command_id": "J01_17", "epoch": 3, "action": "start", "phase": "J01.PE", "duration_s": 10}
+]

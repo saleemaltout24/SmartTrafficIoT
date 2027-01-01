@@ -1,0 +1,10 @@
+{
+  "run_id": "12345678-1234-4234-8234-123456789abc",
+  "scenario": "balanced",
+  "policy": "adaptive_v2",
+  "seed": 42,
+  "horizon": 18,
+  "network_id": "single",
+  "demand_id": "balanced_42",
+  "schedule": []
+}

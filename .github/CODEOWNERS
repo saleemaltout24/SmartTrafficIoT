@@ -1,1 +1,8 @@
 * @saleemaltout24
+
+# Keep the existing repository reviewer. No V2 members assigned.
+# Foundation owns manifests, locks, shared/, tests/v2/foundation and fixtures,
+# frontend/tests/analytics (props seam), build configuration and CI.
+# WP-04 owns frontend/src except frontend/src/analytics.
+# WP-05 owns frontend/src/analytics and its colocated implementation tests.
+# See CONTRACT.md section 1 before introducing any path-specific reviewer.

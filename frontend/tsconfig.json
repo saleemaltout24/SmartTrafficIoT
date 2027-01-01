@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "paths": {"@analytics": ["./src/analytics/Analytics.tsx"]}
+  },
+  "include": ["src", "shared", "vite.config.ts", "tests/analytics"]
+}

@@ -1,0 +1,8 @@
+[
+  {"reason": "scope", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "command_id": "J01_2", "epoch": 0, "action": "start", "phase": "J02.PN", "duration_s": 10}},
+  {"reason": "expiry", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 1, "command_id": "J01_1", "epoch": 0, "action": "start", "phase": "J01.PN", "duration_s": 10}},
+  {"reason": "id", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "command_id": "J01_1", "epoch": 0, "action": "start", "phase": "J01.PN", "duration_s": 10}},
+  {"reason": "shape", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "command_id": "J01_2", "epoch": 0, "action": "start", "phase": "J01.PN", "duration_s": 10, "extra": true}},
+  {"reason": "enum", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "command_id": "J01_2", "epoch": 0, "action": "skip", "phase": "J01.PN", "duration_s": 10}},
+  {"reason": "conflict", "payload": {"v": 2, "run_id": "12345678-1234-4234-8234-123456789abc", "junction_id": "J01", "tick": 2, "plan": {"junction_id": "J01", "epoch": 1, "state": "green", "phase": "J01.PN", "since": 2, "until": 12, "signals": "GGGGrrrrrrrr", "cause": "start", "ack_id": "J01_2"}, "health": "ok"}}
+]

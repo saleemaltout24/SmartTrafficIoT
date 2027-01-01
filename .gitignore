@@ -27,3 +27,10 @@ venv/
 /iot_smart_traffic_light_control_-_project_proposal.docx
 /SmartTrafficIoT_Foundation_Review.zip
 /SmartTrafficIoT_Guides_Review.zip
+
+# V2 isolated tools and generated output
+.venv-v2/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+*.tsbuildinfo

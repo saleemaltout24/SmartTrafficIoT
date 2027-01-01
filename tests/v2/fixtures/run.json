@@ -1,0 +1,19 @@
+{
+  "spec": {
+    "run_id": "12345678-1234-4234-8234-123456789abc",
+    "scenario": "balanced",
+    "policy": "adaptive_v2",
+    "seed": 42,
+    "horizon": 18,
+    "network_id": "single",
+    "demand_id": "balanced_42",
+    "schedule": []
+  },
+  "state": "finished",
+  "started_at": "2027-01-01T00:00:00.000Z",
+  "ended_at": "2027-01-01T00:00:18.000Z",
+  "reason": null,
+  "revision": "synthetic",
+  "sumo_version": "1.20.0",
+  "input_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+}

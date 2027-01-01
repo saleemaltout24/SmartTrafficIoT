@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "paths": { "@analytics": ["./shared/AnalyticsStub.tsx"] } },
+  "include": ["src", "shared", "tests/wp04"],
+  "exclude": ["src/analytics"]
+}

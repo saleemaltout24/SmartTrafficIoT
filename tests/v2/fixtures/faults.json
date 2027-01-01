@@ -1,0 +1,6 @@
+[
+  {"fault": "disconnect", "expected": "red"},
+  {"fault": "generation", "expected": "red"},
+  {"fault": "stale", "expected": "clearance"},
+  {"fault": "readback", "expected": "failed"}
+]

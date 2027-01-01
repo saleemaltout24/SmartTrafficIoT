@@ -1,0 +1,11 @@
+[
+  {"event_id": "amb1", "junction_id": "J01", "kind": "ambulance", "at": 45, "end": 180, "lane_id": "J01.E.in.1", "vehicle_id": "em1", "state": "scheduled", "activated": null, "resolved": null, "reason": null},
+  {"event_id": "amb1", "junction_id": "J01", "kind": "ambulance", "at": 45, "end": 180, "lane_id": "J01.E.in.1", "vehicle_id": "em1", "state": "active", "activated": 45, "resolved": null, "reason": null},
+  {"event_id": "amb1", "junction_id": "J01", "kind": "ambulance", "at": 45, "end": 180, "lane_id": "J01.E.in.1", "vehicle_id": "em1", "state": "passed", "activated": 45, "resolved": 62, "reason": null},
+  {"event_id": "amb1", "junction_id": "J01", "kind": "ambulance", "at": 45, "end": 180, "lane_id": "J01.E.in.1", "vehicle_id": "em1", "state": "rejected", "activated": null, "resolved": 45, "reason": "invalid_route"},
+  {"event_id": "block1", "junction_id": "J01", "kind": "blockage", "at": 45, "end": 105, "lane_id": "J01.N.in.1", "vehicle_id": null, "state": "scheduled", "activated": null, "resolved": null, "reason": null},
+  {"event_id": "block1", "junction_id": "J01", "kind": "blockage", "at": 45, "end": 105, "lane_id": "J01.N.in.1", "vehicle_id": null, "state": "active", "activated": 45, "resolved": null, "reason": null},
+  {"event_id": "block1", "junction_id": "J01", "kind": "blockage", "at": 45, "end": 105, "lane_id": "J01.N.in.1", "vehicle_id": null, "state": "cleared", "activated": 45, "resolved": 105, "reason": null},
+  {"event_id": "block1", "junction_id": "J01", "kind": "blockage", "at": 45, "end": 105, "lane_id": "J01.N.in.1", "vehicle_id": null, "state": "rejected", "activated": null, "resolved": 45, "reason": "overlap"},
+  {"event_id": "amb1", "junction_id": "J01", "kind": "ambulance", "at": 45, "end": 180, "lane_id": "J01.E.in.1", "vehicle_id": "em1", "state": "expired", "activated": 45, "resolved": 180, "reason": null}
+]

@@ -1,0 +1,26 @@
+{
+  "name": "smarttraffic-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "test": "npm run test:wp04 && npm run test:analytics",
+    "test:wp04": "tsc -p tsconfig.wp04.json && vitest run --mode wp04 tests/wp04",
+    "test:analytics": "tsc -p tsconfig.analytics.json && vitest run tests/analytics src/analytics"
+  },
+  "dependencies": {
+    "pixi.js": "8.24.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

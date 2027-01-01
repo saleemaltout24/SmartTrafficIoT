@@ -1,0 +1,92 @@
+{
+  "scenario": "balanced",
+  "seeds": [
+    42
+  ],
+  "rows": [
+    {
+      "run_id": "12345678-1234-4234-8234-123456789aba",
+      "seed": 42,
+      "policy": "fixed",
+      "scheduled": 2,
+      "inserted": 2,
+      "passed": 1,
+      "arrived": 1,
+      "unfinished": 1,
+      "pending": 0,
+      "throughput_per_min": 3.3333333333333335,
+      "mean_travel_s": 12,
+      "mean_wait_s": 2,
+      "unfinished_wait_s": 8,
+      "mean_queue": 0.5555555555555556,
+      "max_queue": 1,
+      "road_wait_s": {
+        "N": 2,
+        "E": 8,
+        "S": null,
+        "W": null
+      },
+      "fairness_gap_s": 6,
+      "wasted_green_s": 9,
+      "ambulance_delay_s": null,
+      "normal_wait_s": 5,
+      "recovery_s": null
+    },
+    {
+      "run_id": "12345678-1234-4234-8234-123456789abb",
+      "seed": 42,
+      "policy": "adaptive_v1",
+      "scheduled": 2,
+      "inserted": 2,
+      "passed": 1,
+      "arrived": 1,
+      "unfinished": 1,
+      "pending": 0,
+      "throughput_per_min": 3.3333333333333335,
+      "mean_travel_s": 12,
+      "mean_wait_s": 2,
+      "unfinished_wait_s": 8,
+      "mean_queue": 0.5555555555555556,
+      "max_queue": 1,
+      "road_wait_s": {
+        "N": 2,
+        "E": 8,
+        "S": null,
+        "W": null
+      },
+      "fairness_gap_s": 6,
+      "wasted_green_s": 9,
+      "ambulance_delay_s": null,
+      "normal_wait_s": 5,
+      "recovery_s": null
+    },
+    {
+      "run_id": "12345678-1234-4234-8234-123456789abc",
+      "seed": 42,
+      "policy": "adaptive_v2",
+      "scheduled": 2,
+      "inserted": 2,
+      "passed": 1,
+      "arrived": 1,
+      "unfinished": 1,
+      "pending": 0,
+      "throughput_per_min": 3.3333333333333335,
+      "mean_travel_s": 12,
+      "mean_wait_s": 2,
+      "unfinished_wait_s": 8,
+      "mean_queue": 0.5555555555555556,
+      "max_queue": 1,
+      "road_wait_s": {
+        "N": 2,
+        "E": 8,
+        "S": null,
+        "W": null
+      },
+      "fairness_gap_s": 6,
+      "wasted_green_s": 9,
+      "ambulance_delay_s": null,
+      "normal_wait_s": 5,
+      "recovery_s": null
+    }
+  ]
+}
