@@ -3,12 +3,14 @@ import json
 from contextlib import suppress
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import traci
 
 from v2.shared import config
 from v2.shared.types import Event, Map, Plan, Request, Result, Spec, Status
 from v2.shared.validation import RUN, matches, valid_event, validate
+from .incidents import Incidents
 from .network import ALL_RED, JUNCTION, MOVEMENTS, NETWORK_DIR, read_map
 from .telemetry import Telemetry
 
@@ -74,13 +76,21 @@ class Engine:
         self._spec = deepcopy(spec)
         self._tick = 0
         self._events.clear()
+        self._incidents = Incidents(directory / "demand.rou.xml")
+        self._prepared = None
         label = spec["run_id"]
         try:
-            traci.start(["sumo", "-c", str(directory / "run.sumocfg"),
-                         "--seed", str(spec["seed"]), "--step-length", str(config.STEP_S),
-                         "--time-to-teleport", "-1", "--no-step-log"],
-                        label=label, doSwitch=False, numRetries=3)
-            self._connection = traci.getConnection(label)
+            # Load the verified types/routes once. TraCI submits the same vehicles
+            # at departure time, so a closed lane can defer an insertion safely.
+            with TemporaryDirectory() as tmp:
+                templates = Path(tmp) / "templates.rou.xml"
+                self._incidents.departures.templates.write(templates)
+                traci.start(["sumo", "-c", str(directory / "run.sumocfg"),
+                             "--route-files", str(templates), "--route-steps", "0",
+                             "--seed", str(spec["seed"]), "--step-length", str(config.STEP_S),
+                             "--time-to-teleport", "-1", "--no-step-log"],
+                            label=label, doSwitch=False, numRetries=3)
+                self._connection = traci.getConnection(label)
             _verify_network(self._connection)
             self.red()
             self._telemetry.subscribe(self._connection)
@@ -108,13 +118,23 @@ class Engine:
             if (not valid_event(event) or event["junction_id"] != JUNCTION
                     or event["state"] not in ("scheduled", "rejected")
                     or event["end"] > self._spec["horizon"]
-                    or (event["state"] == "rejected" and event["resolved"] > tick)
-                    or (event["state"] == "scheduled" and event["at"] < tick)):
+                    or (event["state"] == "rejected" and event["resolved"] > tick)):
                 raise ValueError("Invalid incoming event")
-            previous = pending.setdefault(event["event_id"], event.copy())
-            if any(previous[k] != event[k] for k in Request.__annotations__):
+            previous = pending.get(event["event_id"])
+            if previous is None:
+                item = event.copy()
+                if item["state"] == "scheduled" and item["at"] < tick:
+                    item.update(state="rejected", reason="late_event", resolved=tick)
+                pending[item["event_id"]] = item
+            elif any(previous[k] != event[k] for k in Request.__annotations__):
                 raise ValueError("Conflicting event ID")
-        self._events = pending
+        self._events = dict(sorted(pending.items()))
+        try:
+            self._incidents.begin(self._connection, self._events.values(), tick)
+            self._prepared = tick
+        except Exception as exc:
+            self._abort()
+            raise RuntimeError(f"SUMO event processing failed at {tick}: {exc}") from exc
         return self._snapshot()
 
     def _verify(self, tick: int, signals: str) -> None:
@@ -134,16 +154,18 @@ class Engine:
             raise ValueError("Invalid J01 plan")
         plan = plans[0].copy()
         signals = plan["signals"]
+        if self._prepared != tick:
+            self.events(tick, [])
         try:
-            # Do not silently simulate normal traffic across an unimplemented incident.
-            if any(e["state"] == "scheduled" and e["at"] <= tick for e in self._events.values()):
-                raise RuntimeError("Incident activation is not implemented yet")
             self._verify(tick, self._signals)
+            self._incidents.prepare(self._connection, signals, tick)
             self._connection.trafficlight.setRedYellowGreenState(JUNCTION, signals)
             self._verify(tick, signals)
             self._connection.simulationStep()
             self._verify(tick + 1, signals)
             observation, vehicles, outcomes = self._telemetry.collect(self._connection, tick)
+            self._incidents.after(self._connection, self._events.values(), tick,
+                                  self._telemetry, self._spec["horizon"])
         except Exception as exc:
             self._abort()
             raise RuntimeError(f"SUMO step {tick} failed: {exc}") from exc

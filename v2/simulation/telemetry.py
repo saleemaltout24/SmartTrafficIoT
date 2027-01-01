@@ -98,6 +98,11 @@ class Telemetry:
             del self.stopped[car]
 
         readings = connection.vehicle.getAllSubscriptionResults()
+        # A vanished ambulance must lose priority. Keep its unfinished outcome
+        # and distinguish a real disappearance from a missing subscription.
+        for car in self.stopped.keys() - readings.keys():
+            if self.outcomes[car]["kind"] == "ambulance" and car not in connection.vehicle.getIDList():
+                del self.stopped[car]
         if readings.keys() != self.stopped.keys():
             raise RuntimeError("Incomplete vehicle subscription data")
         free = self.lengths.copy()

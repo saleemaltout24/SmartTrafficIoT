@@ -134,13 +134,12 @@ class AdapterTests(unittest.TestCase):
         self.engine.reset(self.spec)
         self.assertEqual(self.engine.events(0, []), [])
 
-    def test_unimplemented_incident_cannot_silently_pass(self):
+    def test_unknown_ambulance_is_rejected_without_priority(self):
         self.engine.reset(self.spec)
-        self.engine.events(0, [fixture("events")[0] | dict(at=0, end=10)])
-        with self.assertRaisesRegex(RuntimeError, "Incident"):
-            self.engine.step(0, [plan(0)])
+        event, = self.engine.events(0, [fixture("events")[0] | dict(at=0, end=10)])
+        self.assertEqual(event["state"], "rejected")
+        self.assertEqual(event["reason"], "invalid_vehicle")
         self.client.simulationStep.assert_not_called()
-        self.client.close.assert_called_once()
 
     def test_bad_readback_before_step_prevents_advance(self):
         self.engine.reset(self.spec)
