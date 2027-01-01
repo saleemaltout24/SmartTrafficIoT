@@ -10,6 +10,7 @@ from v2.shared import config
 from v2.shared.types import Event, Map, Plan, Request, Result, Spec, Status
 from v2.shared.validation import RUN, matches, valid_event, validate
 from .network import ALL_RED, JUNCTION, MOVEMENTS, NETWORK_DIR, read_map
+from .telemetry import Telemetry
 
 
 def _inputs(spec: Spec) -> Path:
@@ -69,6 +70,7 @@ class Engine:
         self.close()
         directory = _inputs(spec)
         network = read_map(directory / "network.net.xml")
+        self._telemetry = Telemetry(directory / "demand.rou.xml", network["junctions"][0], spec["run_id"])
         self._spec = deepcopy(spec)
         self._tick = 0
         self._events.clear()
@@ -81,6 +83,7 @@ class Engine:
             self._connection = traci.getConnection(label)
             _verify_network(self._connection)
             self.red()
+            self._telemetry.subscribe(self._connection)
         except Exception as exc:
             self._abort()
             raise RuntimeError(f"SUMO startup failed: {exc}") from exc
@@ -140,13 +143,13 @@ class Engine:
             self._verify(tick, signals)
             self._connection.simulationStep()
             self._verify(tick + 1, signals)
+            observation, vehicles, outcomes = self._telemetry.collect(self._connection, tick)
         except Exception as exc:
             self._abort()
             raise RuntimeError(f"SUMO step {tick} failed: {exc}") from exc
         self._signals = signals
         self._tick += 1
-        # The sensor and tracking layer will populate these collections in Phase 4.
-        return Result(confirmed=[plan], observations=[], vehicles=[], outcomes=[],
+        return Result(confirmed=[plan], observations=[observation], vehicles=vehicles, outcomes=outcomes,
                       events=self._snapshot())
 
     def red(self) -> None:

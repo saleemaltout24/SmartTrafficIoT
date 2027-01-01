@@ -2,9 +2,11 @@
 import unittest
 from unittest.mock import Mock, patch
 
+import traci.constants as tc
+
 from tests.v2.foundation.fakes import fixture
 from v2.shared import config, ports, types
-from v2.shared.validation import matches
+from v2.shared.validation import matches, validate
 from v2.simulation import Engine
 from v2.simulation.network import ALL_RED, JUNCTION
 
@@ -20,6 +22,12 @@ def fake_connection():
     client.getVersion.return_value = (21, f"SUMO {config.SUMO_VERSION}")
     client.simulation.getDeltaT.return_value = 1
     client.simulation.getTime.return_value = 0
+    client.simulation.getDepartedIDList.return_value = ()
+    client.simulation.getArrivedIDList.return_value = ()
+    client.vehicle.getAllSubscriptionResults.return_value = {}
+    client.lanearea.getLaneID.side_effect = config.sumo_lane
+    client.lanearea.getAllSubscriptionResults.return_value = {
+        source: {tc.LAST_STEP_VEHICLE_ID_LIST: ()} for _, source, _ in config.links(JUNCTION)}
     tls = client.trafficlight
     tls.getIDList.return_value = (JUNCTION,)
     tls.getControlledLinks.return_value = [
@@ -160,6 +168,14 @@ class AdapterTests(unittest.TestCase):
             self.engine.step(0, [plan(0)])
         self.client.close.assert_called_once()
 
+    def test_failed_sensor_read_aborts_instead_of_confirming(self):
+        self.engine.reset(self.spec)
+        self.client.lanearea.getAllSubscriptionResults.side_effect = OSError("sensor failure")
+        with self.assertRaisesRegex(RuntimeError, "sensor failure"):
+            self.engine.step(0, [plan(0)])
+        self.tls.setRedYellowGreenState.assert_called_with(JUNCTION, ALL_RED)
+        self.client.close.assert_called_once()
+
     def test_failed_all_red_disables_further_steps(self):
         self.engine.reset(self.spec)
         self.tls.getRedYellowGreenState.side_effect = RuntimeError("lost")
@@ -189,5 +205,25 @@ class NativeReplay(unittest.TestCase):
             result = engine.step(tick, [plan(tick)])
             self.assertTrue(matches(result, types.Result))
             self.assertEqual(result["confirmed"], [plan(tick)])
+            observation, = result["observations"]
+            topic = config.topic(fixture("spec")["run_id"], JUNCTION, "sensors")
+            self.assertTrue(validate(topic, observation))
+            self.assertEqual(observation["tick"], tick)
+            self.assertEqual(len(observation["samples"]), 12)
+            # Independently compare E2-based samples with SUMO's lane and vehicle APIs.
+            client = engine._connection
+            for sample in observation["samples"]:
+                lane = config.sumo_lane(sample["lane_id"])
+                self.assertEqual(sample["count"], client.lane.getLastStepVehicleNumber(lane))
+                self.assertEqual(sample["queue"], client.lane.getLastStepHaltingNumber(lane))
+                speed = client.lane.getLastStepMeanSpeed(lane) if sample["count"] else 0
+                self.assertAlmostEqual(sample["speed_mps"], speed)
+            self.assertEqual([v["id"] for v in result["vehicles"]], sorted(client.vehicle.getIDList()))
+            for v in result["vehicles"]:
+                self.assertEqual((v["x"], v["y"]), client.vehicle.getPosition(v["id"]))
+                self.assertEqual(v["heading_deg"], client.vehicle.getAngle(v["id"]))
+                self.assertEqual(v["speed_mps"], client.vehicle.getSpeed(v["id"]))
+        self.assertTrue(any(o["passed"] is not None and o["arrived"] is None
+                            for o in result["outcomes"]))
         engine.red()
         engine.close()
