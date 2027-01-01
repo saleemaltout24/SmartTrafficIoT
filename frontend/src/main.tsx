@@ -1,9 +1,7 @@
 import { createRoot } from "react-dom/client";
-import { VERSION } from "pixi.js";
+import { App } from "./app/App";
+import "./app/styles.css";
+import { openSource } from "./data/source";
 
-createRoot(document.getElementById("root")!).render(
-  <main>
-    <h1>SmartTrafficIoT V2</h1>
-    <p>Frontend scaffold · PixiJS {VERSION}</p>
-  </main>,
-);
+const root = createRoot(document.getElementById("root")!);
+void openSource().then(source => root.render(<App {...source} />));
