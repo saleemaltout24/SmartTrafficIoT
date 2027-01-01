@@ -1,0 +1,448 @@
+"""Run the real WP-01 loop against scripted peers without sockets or wall sleeps."""
+from copy import deepcopy
+import inspect
+import json
+import unittest
+from unittest.mock import Mock, call, patch
+
+from tests.v2.foundation import fakes
+from v2.control import coordinator, lifecycle, run
+from v2.shared import config as c, ports
+from v2.shared.types import Frame, Request, RunInfo
+from v2.shared.validation import matches, validate
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def relocate(record, j):
+    return json.loads(json.dumps(record).replace("J01", j))
+
+
+class CoordinatorTests(unittest.TestCase):
+    def setUp(self):
+        self.spec = dict(fakes.fixture("spec"), policy="fixed", horizon=4)
+        self.run_id = self.spec["run_id"]
+        self.clock = Clock()
+        self.engine = fakes.Engine()
+        self.bus = fakes.Bus()
+        self.store = fakes.Store(c.DB_PATH)
+        self.api = fakes.Api()
+        self.trace = fakes.fixture("frames")
+        self.actuators = {}
+        self.red = self.trace[0]["statuses"][0]["plan"]
+        self.log = Mock()
+        for name in ("engine", "bus", "store", "api"):
+            self.log.attach_mock(getattr(self, name), name)
+        self.factory = Mock(side_effect=self.actuator)
+        # WP-02 scenario files do not exist in the shared foundation checkout.
+        def synthetic(spec):
+            return dict(fakes.fixture("run"), spec=spec, state="running", ended_at=None)
+        for name, value in [("metadata", synthetic), ("time", self.clock),
+                            ("_make_actuator", self.factory)]:
+            replacement = patch.object(coordinator, name, value)
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    def actuator(self, junction, run_id):
+        j = junction["id"]
+        actuator = fakes.Actuator(junction, run_id)
+        # Fault tests deliberately refuse every start. No safety logic in the double.
+        actuator.advance.side_effect = None
+        actuator.advance.return_value = dict(self.red, junction_id=j)
+        self.actuators[j] = actuator
+        return actuator
+
+    def execute(self):
+        return run(self.spec, self.engine, self.bus, self.store, self.api)
+
+    def frames(self):
+        return [entry.args[0] for entry in self.store.write.call_args_list]
+
+    def health(self):
+        return [f["statuses"][0]["health"] for f in self.frames()]
+
+    def commands(self, j="J01"):
+        return [entry.args[-1] for entry in self.actuators[j].advance.call_args_list]
+
+    def intercept(self, transform):
+        drain = self.bus.drain.side_effect
+        self.bus.drain.side_effect = lambda: transform(drain())
+
+    def test_public_run_and_commit_order(self):
+        signature = inspect.signature(ports.Run.__call__)
+        self.assertEqual(inspect.signature(run), signature.replace(
+            parameters=list(signature.parameters.values())[1:]))
+        self.factory.side_effect = fakes.Actuator
+        self.spec.update(policy="adaptive_v1", horizon=18)
+        # The recorded actuator uses ten-second starts on both arms. Feed it
+        # moving demand (one vehicle, zero stopped) at both baseline decisions.
+        replay = self.engine.step.side_effect
+
+        def step(tick, plans):
+            result = replay(tick, plans)
+            if tick in (1, 16):
+                for sample in result["observations"][0]["samples"]:
+                    sample.update(queue=0, wait_s=0, speed_mps=3 if sample["count"] else 0)
+            return result
+
+        self.engine.step.side_effect = step
+        end = self.execute()
+        self.assertTrue(matches(end, RunInfo))
+        self.assertEqual(end["state"], "finished")
+        self.assertEqual(self.clock.now, 18)
+        self.assertEqual(self.factory.call_count, 1)
+        self.assertEqual(self.engine.step.call_count, 18)
+        self.assertEqual(self.api.committed.call_count, 18)
+        self.store.finish.assert_called_once_with(end)
+        self.assertEqual(self.store.start.call_args.args[0]["state"], "running")
+        self.api.start.assert_called_once_with(c.DB_PATH, self.run_id)
+        calls = [entry[0] for entry in self.log.mock_calls]
+        self.assertLess(calls.index("store.start"), calls.index("api.start"))
+        self.assertLess(calls.index("store.finish"), calls.index("api.close"))
+        self.assertEqual([n for n in calls if n in ("engine.step", "store.write", "api.committed")],
+                         ["engine.step", "store.write", "api.committed"]*18)
+        for tick, frame in enumerate(self.frames()):
+            self.assertTrue(matches(frame, Frame))
+            self.assertEqual((frame["tick"], frame["time_s"]), (tick, tick+1))
+            self.assertEqual(self.api.committed.call_args_list[tick], call(frame))
+            self.assertEqual(frame["statuses"][0]["plan"], self.engine.step.call_args_list[tick].args[1][0])
+        messages = [entry.args for entry in self.bus.publish.call_args_list]
+        for topic, payload in messages:
+            self.assertTrue(validate(topic, payload))
+        for suffix in ("status", "events", "sensors"):
+            self.assertEqual([p["tick"] for topic, p in messages if topic.endswith("/"+suffix)],
+                             list(range(18)))
+        requests = [p for topic, p in messages if topic.endswith("/command")]
+        self.assertEqual([(p["tick"], p["phase"], p["duration_s"]) for p in requests],
+                         [(2, "J01.PN", 10), (17, "J01.PE", 10)])
+        self.assertLess(calls.index("api.committed"), calls.index("bus.publish"))
+
+    def test_fixed_bounded_trace_and_clock_overrun(self):
+        # Recorded acceptance, then unchanged fixed green through its deadline.
+        self.spec["horizon"] = 32
+        accepted = self.trace[2]["statuses"][0]["plan"]
+        plans = [deepcopy(self.red) for _ in range(2)] + [
+            dict(accepted, until=32, ack_id="J01_2" if t == 2 else None)
+            for t in range(2, 32)
+        ]
+        actuator = fakes.Actuator(self.engine.reset.return_value["junctions"][0], self.run_id)
+        actuator.advance.side_effect = plans
+        self.factory.side_effect = None
+        self.factory.return_value = actuator
+        started = []
+
+        def step(tick, plans):
+            started.append(self.clock.now)
+            if tick == 1:
+                self.clock.sleep(1.5)
+            obs = dict(self.trace[1]["observations"][0], tick=tick)
+            return dict(confirmed=plans, observations=[obs], events=[], vehicles=[], outcomes=[])
+
+        self.engine.step.side_effect = step
+        self.assertEqual(self.execute()["state"], "finished")
+        self.assertEqual(started[:4], [0, 1, 2.5, 3.5])
+        self.assertEqual([f["tick"] for f in self.frames()], list(range(32)))
+        commands = [item.args[-1] for item in actuator.advance.call_args_list if item.args[-1]]
+        self.assertEqual([cmd["duration_s"] for cmd in commands], [30])
+
+    def test_fixed_uses_echo_and_recomputes_when_start_refused(self):
+        self.execute()
+        self.assertEqual(self.health(), ["warming", "ok", "ok", "ok"])
+        self.assertEqual(self.commands()[:2], [None, None])
+        self.assertEqual([cmd["duration_s"] for cmd in self.commands()[2:]], [30, 30])
+        self.assertEqual([cmd["command_id"] for cmd in self.commands()[2:]], ["J01_2", "J01_3"])
+
+    def test_missing_observation_is_never_replaced_with_local_result(self):
+        self.intercept(lambda batch: [(t, p) for t, p in batch
+                                      if not (t.endswith("/sensors") and p["tick"] == 1)])
+        self.execute()
+        self.assertIsNone(self.commands()[2])
+        self.assertEqual(self.health()[2], "timeout")
+        self.assertFalse(self.actuators["J01"].advance.call_args_list[2].args[2])
+        self.assertIsNotNone(self.commands()[3])
+        self.assertEqual(len(self.frames()[1]["observations"]), 1)
+
+    def test_retry_only_once_and_same_bytes(self):
+        send = self.bus.publish.side_effect
+        attempts = []
+
+        def publish(topic, payload):
+            if topic.endswith("/command") and payload["tick"] == 2:
+                attempts.append((self.clock.now, json.dumps(payload)))
+                if len(attempts) == 1:
+                    return
+            send(topic, payload)
+
+        self.bus.publish.side_effect = publish
+        self.execute()
+        self.assertEqual([t for t, _ in attempts], [2, 2.125])
+        self.assertEqual(attempts[0][1], attempts[1][1])
+        self.assertEqual(self.commands()[2]["command_id"], "J01_2")
+        self.assertEqual(self.clock.now, 4)
+
+    def test_deadline_rejects_late_echo_and_previous_tick_replay(self):
+        expired = []
+        advances = []
+        replay = self.engine.step.side_effect
+
+        def delayed(batch):
+            accepted = []
+            for topic, msg in batch:
+                if topic.endswith("/command") and msg["tick"] == 2:
+                    expired.append((topic, msg))
+                else:
+                    accepted.append((topic, msg))
+            if self.clock.now >= 2.25:
+                accepted.extend(expired)
+            return accepted
+
+        def step(tick, plans):
+            advances.append(self.clock.now)
+            return replay(tick, plans)
+
+        self.intercept(delayed)
+        self.engine.step.side_effect = step
+        self.execute()
+        self.assertEqual(len(expired), 2)
+        self.assertEqual(advances, [0, 1, 2.25, 3])
+        self.assertEqual(self.health()[2], "timeout")
+        self.assertIsNone(self.commands()[2])
+        self.assertEqual(self.commands()[3]["tick"], 3)
+
+    def test_duplicate_foreign_and_wrong_epoch_messages(self):
+        def noisy(batch):
+            messages = []
+            for topic, msg in batch:
+                if topic.endswith("/command"):
+                    messages.extend([(topic, dict(msg, epoch=99)), (topic, dict(msg, v=1)),
+                                     (topic, dict(msg, run_id=self.run_id[:-1]+"d"))])
+                messages.extend([(topic, msg), (topic, deepcopy(msg))])
+            return messages
+
+        self.intercept(noisy)
+        self.execute()
+        self.assertEqual(self.actuators["J01"].advance.call_count, 4)
+        self.assertEqual(self.commands()[2]["epoch"], 0)
+        self.assertEqual(self.health()[2:], ["ok", "ok"])
+
+    def test_conflicting_duplicate_fences_command(self):
+        def conflict(batch):
+            return batch + [(t, dict(p, duration_s=10)) for t, p in batch if t.endswith("/command")]
+
+        self.intercept(conflict)
+        self.execute()
+        self.assertEqual(self.health()[2], "offline")
+        self.assertEqual(self.actuators["J01"].advance.call_args_list[2], call(2, False, False, [], None))
+
+    def test_delayed_sensor_arrives_before_retry(self):
+        waiting = []
+
+        def delay(batch):
+            result = []
+            for topic, msg in batch:
+                if topic.endswith("/sensors") and msg["tick"] == 1:
+                    waiting.append((topic, msg))
+                else:
+                    result.append((topic, msg))
+            if self.clock.now >= 1.08:
+                result.extend(waiting)
+                waiting.clear()
+            return result
+
+        self.intercept(delay)
+        self.execute()
+        sends = [p for (t, p), _ in self.bus.publish.call_args_list if t.endswith("/sensors")]
+        self.assertEqual(len(sends), 4)
+        self.assertEqual(self.health()[2], "ok")
+        self.assertIsNotNone(self.commands()[2])
+
+    def test_generation_change_during_drain_invalidates_batch(self):
+        def reconnect(batch):
+            if any(t.endswith("/command") and p["tick"] == 2 for t, p in batch):
+                self.bus.health.return_value = (True, 1)
+            return batch
+
+        self.intercept(reconnect)
+        self.execute()
+        self.assertEqual(self.health(), ["warming", "ok", "offline", "ok"])
+        self.assertIsNone(self.commands()[2])
+
+    def test_disconnect_and_postcommit_failure(self):
+        send = self.bus.publish.side_effect
+
+        def fail(topic, payload):
+            if topic.endswith("/status") and payload["tick"] == 1:
+                raise RuntimeError("publish failed")
+            send(topic, payload)
+
+        self.bus.publish.side_effect = fail
+        self.execute()
+        self.assertEqual(self.health(), ["warming", "ok", "offline", "ok"])
+        self.assertIsNone(self.commands()[2])
+
+    def test_broker_down_then_recovery_needs_new_readings(self):
+        self.spec["horizon"] = 6
+        self.bus.health.side_effect = lambda: (
+            not 2 <= self.clock.now < 4, int(self.clock.now >= 2))
+        self.execute()
+        self.assertEqual(self.health(), ["warming", "ok", "offline", "offline", "offline", "ok"])
+        self.assertEqual(self.commands()[2:5], [None]*3)
+        self.assertEqual(self.commands()[5]["tick"], 5)
+
+    def test_two_junctions_share_one_step_and_only_missing_sensor_retries(self):
+        network = self.engine.reset.return_value
+        network["junctions"].append(relocate(network["junctions"][0], "J02"))
+        replay = self.engine.step.side_effect
+
+        def step(tick, plans):
+            result = replay(tick, plans)
+            result["observations"].append(relocate(result["observations"][0], "J02"))
+            return result
+
+        self.engine.step.side_effect = step
+        self.intercept(lambda batch: [(t, p) for t, p in batch
+                                      if not (t.endswith("J02/sensors") and p["tick"] == 1)])
+        with patch.object(coordinator, "Controller", wraps=coordinator.Controller) as factory:
+            self.execute()
+            self.assertEqual(factory.call_count, 2)
+        self.assertEqual(self.factory.call_count, 2)
+        self.assertEqual(self.engine.step.call_count, 4)
+        for frame in self.frames():
+            self.assertEqual([s["junction_id"] for s in frame["statuses"]], ["J01", "J02"])
+        self.assertEqual(self.commands()[2]["command_id"], "J01_2")
+        self.assertIsNone(self.commands("J02")[2])
+        self.assertEqual(self.commands("J02")[3]["command_id"], "J02_3")
+        actual = [p["junction_id"] for (topic, p), _ in self.bus.publish.call_args_list
+                  if topic.endswith("/sensors") and p["tick"] == 1]
+        self.assertEqual(actual, ["J01", "J02", "J02"])
+
+    def test_schedule_and_api_idempotency_late_rejection_and_retention(self):
+        request = {k: fakes.fixture("events")[4][k] for k in Request.__annotations__}
+        request.update(at=2, end=4)
+        self.spec["schedule"] = [request]
+        late = dict(request, event_id="late", at=1)
+        self.api.drain.side_effect = [[], [request, dict(request, at=3)], [late], []]
+        seen = {}
+        replay = self.engine.step.side_effect
+
+        def events(tick, due):
+            seen.update({e["event_id"]: e for e in due})
+            if tick == 2:
+                seen["block1"] = dict(seen["block1"], state="active", activated=2)
+            return list(seen.values())
+
+        def step(tick, plans):
+            if tick == 3:
+                seen["block1"] = dict(seen["block1"], state="cleared", resolved=4)
+            return dict(replay(tick, plans), events=list(seen.values()))
+
+        self.engine.events.side_effect = events
+        self.engine.step.side_effect = step
+        self.execute()
+        batches = [entry.args[1] for entry in self.engine.events.call_args_list]
+        self.assertEqual([len(batch) for batch in batches], [1, 0, 1, 0])
+        self.assertEqual(batches[0][0]["state"], "scheduled")
+        self.assertEqual(batches[2][0]["reason"], "late_event")
+        self.assertNotIn("J01.N.T", self.actuators["J01"].advance.call_args_list[2].args[3])
+        self.assertEqual(self.frames()[-1]["events"][0]["state"], "cleared")
+
+    def test_persistence_failure_stops_before_api_and_telemetry(self):
+        self.store.write.side_effect = [None, RuntimeError("rollback")]
+        with self.assertRaisesRegex(RuntimeError, "rollback"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 2)
+        self.assertEqual(self.api.committed.call_count, 1)
+        self.assertEqual({entry.args[1]["tick"] for entry in self.bus.publish.call_args_list}, {0})
+        self.assertEqual(self.store.finish.call_args.args[0]["state"], "failed")
+
+    def test_mutated_readback_cannot_be_persisted(self):
+        replay = self.engine.step.side_effect
+
+        def wrong(tick, plans):
+            plans[0]["signals"] = "G"*12
+            return replay(tick, plans)
+
+        self.engine.step.side_effect = wrong
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed"):
+            self.execute()
+        self.store.write.assert_not_called()
+        self.api.committed.assert_not_called()
+        self.assertEqual(self.engine.red.call_count, 2)
+
+    def test_unrequested_green_cannot_reach_engine(self):
+        self.factory.side_effect = fakes.Actuator
+        self.intercept(lambda batch: [(t, p) for t, p in batch if not t.endswith("/command")])
+        with self.assertRaisesRegex(RuntimeError, "Unmatched green"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 2)
+        self.assertEqual(self.store.write.call_count, 2)
+        self.assert_closed()
+
+    def test_startup_waits_for_subscription_before_tick_zero(self):
+        self.bus.health.side_effect = lambda: (self.clock.now >= 0.1, 1)
+        self.execute()
+        self.assertAlmostEqual(self.clock.now, 4.1)
+        self.assertEqual(self.health()[0], "warming")
+
+    def test_incomplete_result_stops_without_writing(self):
+        self.engine.step.side_effect = lambda tick, plans: dict(
+            confirmed=plans, observations=[], events=[], vehicles=[], outcomes=[])
+        with self.assertRaisesRegex(RuntimeError, "Incomplete simulation observations"):
+            self.execute()
+        self.store.write.assert_not_called()
+        self.api.committed.assert_not_called()
+        self.assert_closed()
+
+    def test_metadata_hash_and_running_state(self):
+        # Isolate bytes only. No scenario files in WP-01.
+        from hashlib import sha256
+        from pathlib import Path
+        with patch.object(Path, "read_bytes", return_value=b"abc"):
+            info = lifecycle.metadata(self.spec)
+        expected = sha256()
+        for name in ("demand.rou.xml", "detectors.add.xml", "network.net.xml",
+                     "run.sumocfg", "timing.json"):
+            expected.update(len(name).to_bytes(8, "big") + name.encode() + b"\0"*7 + b"\3abc")
+        self.assertEqual(info["input_hash"], expected.hexdigest())
+        self.assertTrue(matches(info, RunInfo))
+        self.assertEqual(info["state"], "running")
+
+    def test_startup_timeout(self):
+        self.bus.health.return_value = (False, 0)
+        with self.assertRaisesRegex(RuntimeError, "startup timed out"):
+            self.execute()
+        self.assertEqual(self.clock.now, 30)
+        self.store.start.assert_not_called()
+        self.engine.step.assert_not_called()
+        self.assert_closed()
+
+    def test_startup_error_and_independent_cleanup(self):
+        self.api.start.side_effect = RuntimeError("API unavailable")
+        self.engine.close.side_effect = RuntimeError("TraCI error")
+        self.bus.close.side_effect = RuntimeError("disconnect failed")
+        with self.assertRaisesRegex(RuntimeError, "API unavailable.*TraCI error.*disconnect failed"):
+            self.execute()
+        self.assertEqual(self.store.finish.call_args.args[0]["state"], "failed")
+        self.engine.step.assert_not_called()
+        self.assert_closed()
+
+    def test_graceful_interrupt_does_not_report_completed_benchmark(self):
+        self.api.drain.side_effect = [[], KeyboardInterrupt()]
+        result = self.execute()
+        self.assertEqual((result["state"], result["reason"]), ("failed", "interrupted"))
+        self.assertEqual(self.store.write.call_count, 1)
+        self.store.finish.assert_called_once_with(result)
+        self.assert_closed()
+
+    def assert_closed(self):
+        for port in (self.bus, self.engine, self.api, self.store):
+            port.close.assert_called_once_with()
