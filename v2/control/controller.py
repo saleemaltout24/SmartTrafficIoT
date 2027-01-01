@@ -8,6 +8,8 @@ from v2.shared.validation import (
     JUNCTION, eligible, fresh_observation, live_command, matches, valid_event, validate,
 )
 
+from .adaptive import adaptive_request
+
 
 def _baseline_duration(policy: Policy, queue: int) -> int:
     """Reuse V1 timing on one protected approach, without V1's opposing pairs."""
@@ -22,8 +24,8 @@ class Controller:
     """Select a phase from committed service history, never from pending requests."""
 
     def __init__(self, policy: Policy, junction: Junction) -> None:
-        if policy not in ("fixed", "adaptive_v1"):
-            raise ValueError(f"Unsupported baseline policy: {policy!r}")
+        if policy not in c.POLICIES:
+            raise ValueError(f"Unsupported policy: {policy!r}")
         if not matches(junction, Junction) or not JUNCTION.fullmatch(junction["id"]):
             raise ValueError("Invalid junction")
         self._id = junction["id"]
@@ -40,6 +42,7 @@ class Controller:
         self._last_tick = -1
         self._last_plan: Plan | None = None
         self._next_index = 0
+        self._exhausted: str | None = None
 
     def _observe(self, status: Status) -> bool:
         plan = status["plan"]
@@ -47,6 +50,8 @@ class Controller:
         if status["run_id"] != self._run_id:
             self._run_id = status["run_id"]
             self._next_index = 0
+            self._exhausted = None
+            previous = None
         elif previous is not None:
             if status["tick"] <= self._last_tick or plan["epoch"] < previous["epoch"]:
                 return False
@@ -54,6 +59,17 @@ class Controller:
                 plan[key] != previous[key] for key in ("state", "phase", "since")
             ):
                 return False
+
+        # Count confirmed green intervals only. A lost start cannot clear the
+        # exclusion, and a requested extension alone cannot establish it.
+        if plan["state"] == "green":
+            served = status["tick"] + 1 - plan["since"]
+            self._exhausted = plan["phase"] if served >= c.MAX_GREEN_S else None
+        elif plan["state"] == "yellow" and previous and previous["epoch"] != plan["epoch"]:
+            follows_green = (previous["state"] == "green" and previous["phase"] == plan["phase"]
+                             and previous["epoch"] + 1 == plan["epoch"])
+            full_service = follows_green and plan["since"] - previous["since"] == c.MAX_GREEN_S
+            self._exhausted = plan["phase"] if full_service else None
 
         self._last_tick = status["tick"]
         self._last_plan = plan.copy()
@@ -94,15 +110,24 @@ class Controller:
             return None
 
         plan = status["plan"]
-        if plan["state"] != "red" or tick < plan["until"]:
-            return None
-        selection = self._baseline_start(observation, events)
-        if selection is None:
-            return None
-        phase, duration = selection
+        if self._policy == "adaptive_v2":
+            order = self._phases[self._next_index:] + self._phases[:self._next_index]
+            request = adaptive_request(self._junction, observation, events, plan,
+                                       tick, order, self._exhausted)
+            if request is None:
+                return None
+            action, phase, duration = request
+        else:
+            if plan["state"] != "red" or tick < plan["until"]:
+                return None
+            selection = self._baseline_start(observation, events)
+            if selection is None:
+                return None
+            action = "start"
+            phase, duration = selection
         command: Command = {
             "v": c.SCHEMA_VERSION, "run_id": run_id, "junction_id": self._id,
             "tick": tick, "command_id": f"{self._id}_{tick}", "epoch": plan["epoch"],
-            "action": "start", "phase": phase, "duration_s": duration,
+            "action": action, "phase": phase, "duration_s": duration,
         }
         return command if live_command(command, run_id, tick, plan) else None

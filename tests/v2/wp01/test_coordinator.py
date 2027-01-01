@@ -126,6 +126,93 @@ class CoordinatorTests(unittest.TestCase):
                          [(2, "J01.PN", 10), (17, "J01.PE", 10)])
         self.assertLess(calls.index("api.committed"), calls.index("bus.publish"))
 
+    def test_adaptive_v2_complete_shared_trace(self):
+        self.spec = fakes.fixture("spec")
+        self.factory.side_effect = fakes.Actuator
+        result = self.execute()
+        self.assertEqual((result["state"], result["spec"]["policy"]), ("finished", "adaptive_v2"))
+        requests = [p for (topic, p), _ in self.bus.publish.call_args_list if topic.endswith("/command")]
+        self.assertEqual(requests, fakes.fixture("commands"))
+        self.assertEqual(len(self.frames()), self.spec["horizon"])
+        for actual, expected in zip(self.frames(), self.trace):
+            self.assertEqual(dict(actual, committed_at=expected["committed_at"]), expected)
+        self.assertEqual(self.clock.now, 18)
+        self.assert_closed()
+
+    def scripted_extensions(self):
+        # Insert two confirmed north extension ticks before the recorded clearance.
+        # All signals come from a predeclared trace, independent of actual requests.
+        self.spec.update(policy="adaptive_v2", horizon=20)
+        plans = []
+        for tick in range(20):
+            source = tick if tick < 12 else (11 if tick < 14 else tick - 2)
+            plan = deepcopy(self.trace[source]["statuses"][0]["plan"])
+            if 12 <= tick < 14:
+                plan.update(until=tick + 1, ack_id=f"J01_{tick}")
+            elif tick >= 14:
+                plan.update(since=plan["since"] + 2, until=plan["until"] + 2)
+                if plan["ack_id"]:
+                    plan["ack_id"] = f"J01_{tick}"
+            plans.append(plan)
+        actuator = self.actuator(self.engine.reset.return_value["junctions"][0], self.run_id)
+        actuator.advance.side_effect = plans
+        self.factory.side_effect = None
+        self.factory.return_value = actuator
+
+        def step(tick, plans):
+            obs = deepcopy(self.trace[1 if tick < 13 else 16]["observations"][0])
+            obs["tick"] = tick
+            return dict(confirmed=plans, observations=[obs], events=[], vehicles=[], outcomes=[])
+
+        self.engine.step.side_effect = step
+
+    def test_adaptive_v2_extended_run(self):
+        self.scripted_extensions()
+        result = self.execute()
+        self.assertEqual(result["state"], "finished")
+        self.assertEqual(self.clock.now, 20)
+        self.assertEqual(self.engine.step.call_count, 20)
+        self.assertEqual(self.api.committed.call_count, 20)
+        self.assertEqual(self.store.write.call_count, 20)
+        self.assertEqual([(cmd["tick"], cmd["action"], cmd["phase"])
+                          for cmd in self.commands() if cmd], [
+            (2, "start", "J01.PN"), (12, "extend", "J01.PN"), (13, "extend", "J01.PN"),
+            (14, "end", "J01.PN"), (19, "start", "J01.PE")])
+        observed = [f["statuses"][0]["plan"] for f in self.frames()]
+        self.assertEqual([p["until"] for p in observed[11:14]], [12, 13, 14])
+        self.assertEqual([p["state"] for p in observed],
+                         ["red"]*2 + ["green"]*12 + ["yellow"]*3 + ["red"]*2 + ["green"])
+        self.assertEqual(self.health(), ["warming"] + ["ok"]*19)
+        self.assert_closed()
+
+    def test_extension_must_be_exactly_one_second(self):
+        self.scripted_extensions()
+        plans = list(self.factory.return_value.advance.side_effect)
+        plans[12]["until"] += 1
+        self.factory.return_value.advance.side_effect = plans
+        with self.assertRaisesRegex(RuntimeError, "Unmatched extension"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 12)
+
+    def test_extension_cannot_change_the_confirmed_signal_mask(self):
+        self.scripted_extensions()
+        plans = list(self.factory.return_value.advance.side_effect)
+        plans[12]["signals"] = "rGGrrrrrrrrr"
+        self.factory.return_value.advance.side_effect = plans
+        with self.assertRaisesRegex(RuntimeError, "Unmatched continuing green"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 12)
+
+    def test_extension_requires_matching_mqtt_echo(self):
+        self.scripted_extensions()
+        self.intercept(lambda batch: [(t, p) for t, p in batch if p.get("action") != "extend"])
+        with self.assertRaisesRegex(RuntimeError, "Unmatched extension"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 12)
+        self.assertEqual(self.store.write.call_count, 12)
+        self.assertEqual(self.store.finish.call_args.args[0]["state"], "failed")
+        self.assert_closed()
+
     def test_fixed_bounded_trace_and_clock_overrun(self):
         # Recorded acceptance, then unchanged fixed green through its deadline.
         self.spec["horizon"] = 32

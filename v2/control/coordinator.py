@@ -104,12 +104,22 @@ class _Network:
                 raise RuntimeError(f"Invalid actuator plan for {j}")
             if (not enabled or tick == 0) and plan["state"] != "red":
                 raise RuntimeError(f"Expected verified red for {j}")
+            accepted = commands.get(j)
             if plan["state"] == "green" and plan["since"] == tick:
-                accepted = commands.get(j)
-                if (accepted is None or plan["ack_id"] != accepted["command_id"]
+                if (accepted is None or accepted["action"] != "start"
+                        or plan["ack_id"] != accepted["command_id"]
                         or plan["phase"] != accepted["phase"]
                         or plan["until"] != tick + accepted["duration_s"]):
                     raise RuntimeError(f"Unmatched green confirmation for {j}")
+            elif plan["state"] == "green":
+                previous = self.statuses[j]["plan"]
+                if any(plan[k] != previous[k] for k in ("state", "phase", "since", "epoch", "signals")):
+                    raise RuntimeError(f"Unmatched continuing green for {j}")
+                if plan["until"] != previous["until"] or plan["ack_id"] is not None:
+                    if (accepted is None or accepted["action"] != "extend"
+                            or plan["ack_id"] != accepted["command_id"]
+                            or plan["until"] != previous["until"] + 1):
+                        raise RuntimeError(f"Unmatched extension for {j}")
             plans.append(deepcopy(plan))
         return plans, health
 
@@ -151,8 +161,8 @@ def run(spec: Spec, engine: Engine, bus: Bus, store: Store, api: Api) -> RunInfo
 def _run(spec, engine, bus, store, api, *, actuator_factory, clock):
     if (not matches(spec, Spec) or not RUN.fullmatch(spec["run_id"]) or not spec["horizon"]
             or not ID.fullmatch(spec["network_id"]) or not ID.fullmatch(spec["demand_id"])
-            or spec["policy"] not in ("fixed", "adaptive_v1")):
-        raise ValueError("Invalid baseline run specification")
+            or spec["policy"] not in c.POLICIES):
+        raise ValueError("Invalid run specification")
     info = None
     failure = None
     try:

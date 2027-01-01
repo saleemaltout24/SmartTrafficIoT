@@ -42,7 +42,7 @@ class Baselines(unittest.TestCase):
         for name in ("__init__", "decide"):
             self.assertEqual(inspect.signature(getattr(Controller, name)),
                              inspect.signature(getattr(ports.Controller, name)))
-        for policy in ("adaptive", "adaptive_v2", "other"):
+        for policy in ("adaptive", "adaptive_v3", "other"):
             with self.assertRaises(ValueError):
                 Controller(policy, self.junction)
         with self.assertRaises(ValueError):
