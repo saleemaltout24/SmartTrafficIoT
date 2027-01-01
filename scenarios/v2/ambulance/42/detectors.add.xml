@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<additional>
+    <laneAreaDetector id="J01.N.in.0" lane="J01.N.in_0" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.N.in.1" lane="J01.N.in_1" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.N.in.2" lane="J01.N.in_2" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.E.in.0" lane="J01.E.in_0" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.E.in.1" lane="J01.E.in_1" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.E.in.2" lane="J01.E.in_2" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.S.in.0" lane="J01.S.in_0" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.S.in.1" lane="J01.S.in_1" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.S.in.2" lane="J01.S.in_2" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.W.in.0" lane="J01.W.in_0" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.W.in.1" lane="J01.W.in_1" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+    <laneAreaDetector id="J01.W.in.2" lane="J01.W.in_2" pos="0" length="86.4" file="NUL" speedThreshold="0.1" period="1" />
+</additional>

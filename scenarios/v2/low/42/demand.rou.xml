@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='utf-8'?>
+<routes>
+  <vType id="normal" vClass="passenger" length="5" minGap="2.5" accel="2.6" decel="4.5" maxSpeed="13.89" sigma="0" speedFactor="1" speedDev="0" lcSpeedGain="0" lcKeepRight="0" />
+  <vType id="ambulance" vClass="emergency" length="5" minGap="2.5" accel="2.6" decel="4.5" maxSpeed="13.89" sigma="0" speedFactor="1" speedDev="0" lcSpeedGain="0" lcKeepRight="0" />
+  <route id="J01.N.R" edges="J01.N.in J01.W.out" />
+  <route id="J01.N.T" edges="J01.N.in J01.S.out" />
+  <route id="J01.N.L" edges="J01.N.in J01.E.out" />
+  <route id="J01.E.R" edges="J01.E.in J01.N.out" />
+  <route id="J01.E.T" edges="J01.E.in J01.W.out" />
+  <route id="J01.E.L" edges="J01.E.in J01.S.out" />
+  <route id="J01.S.R" edges="J01.S.in J01.E.out" />
+  <route id="J01.S.T" edges="J01.S.in J01.N.out" />
+  <route id="J01.S.L" edges="J01.S.in J01.W.out" />
+  <route id="J01.W.R" edges="J01.W.in J01.S.out" />
+  <route id="J01.W.T" edges="J01.W.in J01.E.out" />
+  <route id="J01.W.L" edges="J01.W.in J01.N.out" />
+  <vehicle id="car_1_S" type="normal" route="J01.S.R" depart="1" departLane="0" departSpeed="0" />
+  <vehicle id="car_3_E" type="normal" route="J01.E.R" depart="3" departLane="0" departSpeed="0" />
+  <vehicle id="car_5_S" type="normal" route="J01.S.T" depart="5" departLane="1" departSpeed="0" />
+  <vehicle id="car_11_N" type="normal" route="J01.N.R" depart="11" departLane="0" departSpeed="0" />
+  <vehicle id="car_11_W" type="normal" route="J01.W.T" depart="11" departLane="1" departSpeed="0" />
+  <vehicle id="car_12_S" type="normal" route="J01.S.T" depart="12" departLane="1" departSpeed="0" />
+  <vehicle id="car_15_S" type="normal" route="J01.S.T" depart="15" departLane="1" departSpeed="0" />
+  <vehicle id="car_15_W" type="normal" route="J01.W.L" depart="15" departLane="2" departSpeed="0" />
+  <vehicle id="car_16_W" type="normal" route="J01.W.T" depart="16" departLane="1" departSpeed="0" />
+  <vehicle id="car_17_N" type="normal" route="J01.N.T" depart="17" departLane="1" departSpeed="0" />
+  <vehicle id="car_20_N" type="normal" route="J01.N.T" depart="20" departLane="1" departSpeed="0" />
+  <vehicle id="car_22_N" type="normal" route="J01.N.T" depart="22" departLane="1" departSpeed="0" />
+  <vehicle id="car_28_N" type="normal" route="J01.N.T" depart="28" departLane="1" departSpeed="0" />
+  <vehicle id="car_28_W" type="normal" route="J01.W.R" depart="28" departLane="0" departSpeed="0" />
+  <vehicle id="car_31_S" type="normal" route="J01.S.T" depart="31" departLane="1" departSpeed="0" />
+  <vehicle id="car_32_N" type="normal" route="J01.N.T" depart="32" departLane="1" departSpeed="0" />
+  <vehicle id="car_36_E" type="normal" route="J01.E.T" depart="36" departLane="1" departSpeed="0" />
+  <vehicle id="car_37_E" type="normal" route="J01.E.L" depart="37" departLane="2" departSpeed="0" />
+  <vehicle id="car_40_S" type="normal" route="J01.S.T" depart="40" departLane="1" departSpeed="0" />
+  <vehicle id="car_42_W" type="normal" route="J01.W.R" depart="42" departLane="0" departSpeed="0" />
+  <vehicle id="car_46_N" type="normal" route="J01.N.L" depart="46" departLane="2" departSpeed="0" />
+  <vehicle id="car_49_E" type="normal" route="J01.E.T" depart="49" departLane="1" departSpeed="0" />
+  <vehicle id="car_50_W" type="normal" route="J01.W.T" depart="50" departLane="1" departSpeed="0" />
+  <vehicle id="car_57_S" type="normal" route="J01.S.T" depart="57" departLane="1" departSpeed="0" />
+  <vehicle id="car_63_N" type="normal" route="J01.N.T" depart="63" departLane="1" departSpeed="0" />
+  <vehicle id="car_63_S" type="normal" route="J01.S.T" depart="63" departLane="1" departSpeed="0" />
+  <vehicle id="car_64_W" type="normal" route="J01.W.T" depart="64" departLane="1" departSpeed="0" />
+  <vehicle id="car_66_N" type="normal" route="J01.N.R" depart="66" departLane="0" departSpeed="0" />
+  <vehicle id="car_74_W" type="normal" route="J01.W.L" depart="74" departLane="2" departSpeed="0" />
+  <vehicle id="car_75_N" type="normal" route="J01.N.T" depart="75" departLane="1" departSpeed="0" />
+  <vehicle id="car_76_N" type="normal" route="J01.N.T" depart="76" departLane="1" departSpeed="0" />
+  <vehicle id="car_82_E" type="normal" route="J01.E.R" depart="82" departLane="0" departSpeed="0" />
+  <vehicle id="car_82_N" type="normal" route="J01.N.T" depart="82" departLane="1" departSpeed="0" />
+  <vehicle id="car_85_S" type="normal" route="J01.S.T" depart="85" departLane="1" departSpeed="0" />
+  <vehicle id="car_89_S" type="normal" route="J01.S.T" depart="89" departLane="1" departSpeed="0" />
+  <vehicle id="car_90_N" type="normal" route="J01.N.L" depart="90" departLane="2" departSpeed="0" />
+  <vehicle id="car_91_N" type="normal" route="J01.N.T" depart="91" departLane="1" departSpeed="0" />
+  <vehicle id="car_103_E" type="normal" route="J01.E.T" depart="103" departLane="1" departSpeed="0" />
+  <vehicle id="car_106_S" type="normal" route="J01.S.T" depart="106" departLane="1" departSpeed="0" />
+  <vehicle id="car_107_E" type="normal" route="J01.E.T" depart="107" departLane="1" departSpeed="0" />
+  <vehicle id="car_108_N" type="normal" route="J01.N.T" depart="108" departLane="1" departSpeed="0" />
+  <vehicle id="car_110_E" type="normal" route="J01.E.L" depart="110" departLane="2" departSpeed="0" />
+  <vehicle id="car_113_S" type="normal" route="J01.S.T" depart="113" departLane="1" departSpeed="0" />
+  <vehicle id="car_119_S" type="normal" route="J01.S.T" depart="119" departLane="1" departSpeed="0" />
+  <vehicle id="car_120_W" type="normal" route="J01.W.L" depart="120" departLane="2" departSpeed="0" />
+  <vehicle id="car_122_S" type="normal" route="J01.S.L" depart="122" departLane="2" departSpeed="0" />
+  <vehicle id="car_125_N" type="normal" route="J01.N.T" depart="125" departLane="1" departSpeed="0" />
+  <vehicle id="car_127_E" type="normal" route="J01.E.T" depart="127" departLane="1" departSpeed="0" />
+  <vehicle id="car_128_E" type="normal" route="J01.E.L" depart="128" departLane="2" departSpeed="0" />
+  <vehicle id="car_129_E" type="normal" route="J01.E.T" depart="129" departLane="1" departSpeed="0" />
+  <vehicle id="car_132_W" type="normal" route="J01.W.T" depart="132" departLane="1" departSpeed="0" />
+  <vehicle id="car_133_N" type="normal" route="J01.N.T" depart="133" departLane="1" departSpeed="0" />
+  <vehicle id="car_136_W" type="normal" route="J01.W.T" depart="136" departLane="1" departSpeed="0" />
+  <vehicle id="car_143_S" type="normal" route="J01.S.R" depart="143" departLane="0" departSpeed="0" />
+  <vehicle id="car_146_N" type="normal" route="J01.N.T" depart="146" departLane="1" departSpeed="0" />
+  <vehicle id="car_146_W" type="normal" route="J01.W.T" depart="146" departLane="1" departSpeed="0" />
+  <vehicle id="car_147_W" type="normal" route="J01.W.L" depart="147" departLane="2" departSpeed="0" />
+  <vehicle id="car_148_N" type="normal" route="J01.N.R" depart="148" departLane="0" departSpeed="0" />
+  <vehicle id="car_154_S" type="normal" route="J01.S.T" depart="154" departLane="1" departSpeed="0" />
+  <vehicle id="car_155_N" type="normal" route="J01.N.T" depart="155" departLane="1" departSpeed="0" />
+  <vehicle id="car_155_S" type="normal" route="J01.S.L" depart="155" departLane="2" departSpeed="0" />
+  <vehicle id="car_155_W" type="normal" route="J01.W.L" depart="155" departLane="2" departSpeed="0" />
+  <vehicle id="car_160_N" type="normal" route="J01.N.R" depart="160" departLane="0" departSpeed="0" />
+  <vehicle id="car_164_S" type="normal" route="J01.S.L" depart="164" departLane="2" departSpeed="0" />
+  <vehicle id="car_165_E" type="normal" route="J01.E.T" depart="165" departLane="1" departSpeed="0" />
+  <vehicle id="car_171_W" type="normal" route="J01.W.T" depart="171" departLane="1" departSpeed="0" />
+  <vehicle id="car_174_N" type="normal" route="J01.N.T" depart="174" departLane="1" departSpeed="0" />
+  <vehicle id="car_176_N" type="normal" route="J01.N.T" depart="176" departLane="1" departSpeed="0" />
+</routes>

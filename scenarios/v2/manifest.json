@@ -1,0 +1,170 @@
+{
+  "demands": {
+    "ambulance_42": {
+      "directory": "ambulance/42",
+      "input_hash": "de329a214e95fbc5aa78294edc2b1763aa7e80de330bcc9a932876fef8e0b4cf",
+      "scenario": "ambulance",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 180,
+          "event_id": "amb1",
+          "junction_id": "J01",
+          "kind": "ambulance",
+          "lane_id": "J01.E.in.1",
+          "vehicle_id": "em1"
+        }
+      ],
+      "seed": 42
+    },
+    "ambulance_7": {
+      "directory": "ambulance/7",
+      "input_hash": "3d6406a65a5967619aa6a1c5a90ed243e70f942104c9eb6c943bf7fafcf77c8a",
+      "scenario": "ambulance",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 180,
+          "event_id": "amb1",
+          "junction_id": "J01",
+          "kind": "ambulance",
+          "lane_id": "J01.E.in.1",
+          "vehicle_id": "em1"
+        }
+      ],
+      "seed": 7
+    },
+    "ambulance_99": {
+      "directory": "ambulance/99",
+      "input_hash": "42a75936285f3a78d04af24db006a35cd6421d66c34722612be6ed7de944a375",
+      "scenario": "ambulance",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 180,
+          "event_id": "amb1",
+          "junction_id": "J01",
+          "kind": "ambulance",
+          "lane_id": "J01.E.in.1",
+          "vehicle_id": "em1"
+        }
+      ],
+      "seed": 99
+    },
+    "balanced_42": {
+      "directory": "balanced/42",
+      "input_hash": "7d3dbbae50c126b4256a8d2678879b17b1bcc84e4e1fe76b2e29ff66e33205c2",
+      "scenario": "balanced",
+      "schedule": [],
+      "seed": 42
+    },
+    "balanced_7": {
+      "directory": "balanced/7",
+      "input_hash": "e47d156f2063a79c0276f7653b468cdc6254e714a99b5e83e8a32cf6f4018340",
+      "scenario": "balanced",
+      "schedule": [],
+      "seed": 7
+    },
+    "balanced_99": {
+      "directory": "balanced/99",
+      "input_hash": "9f7a574dfb5372dc6d2ec12ae866e29f0d009348b1950ca6cc96559695413147",
+      "scenario": "balanced",
+      "schedule": [],
+      "seed": 99
+    },
+    "blockage_42": {
+      "directory": "blockage/42",
+      "input_hash": "7d3dbbae50c126b4256a8d2678879b17b1bcc84e4e1fe76b2e29ff66e33205c2",
+      "scenario": "blockage",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 105,
+          "event_id": "block1",
+          "junction_id": "J01",
+          "kind": "blockage",
+          "lane_id": "J01.N.in.1",
+          "vehicle_id": null
+        }
+      ],
+      "seed": 42
+    },
+    "blockage_7": {
+      "directory": "blockage/7",
+      "input_hash": "e47d156f2063a79c0276f7653b468cdc6254e714a99b5e83e8a32cf6f4018340",
+      "scenario": "blockage",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 105,
+          "event_id": "block1",
+          "junction_id": "J01",
+          "kind": "blockage",
+          "lane_id": "J01.N.in.1",
+          "vehicle_id": null
+        }
+      ],
+      "seed": 7
+    },
+    "blockage_99": {
+      "directory": "blockage/99",
+      "input_hash": "9f7a574dfb5372dc6d2ec12ae866e29f0d009348b1950ca6cc96559695413147",
+      "scenario": "blockage",
+      "schedule": [
+        {
+          "at": 45,
+          "end": 105,
+          "event_id": "block1",
+          "junction_id": "J01",
+          "kind": "blockage",
+          "lane_id": "J01.N.in.1",
+          "vehicle_id": null
+        }
+      ],
+      "seed": 99
+    },
+    "low_42": {
+      "directory": "low/42",
+      "input_hash": "6db886d4b3d0e5ed8899897533b245643a99086d67b745838d8a9c4d23a91ebc",
+      "scenario": "low",
+      "schedule": [],
+      "seed": 42
+    },
+    "low_7": {
+      "directory": "low/7",
+      "input_hash": "90d978415546acad060f96bb704cc431f510c8b0ae9c5be568e7231651147221",
+      "scenario": "low",
+      "schedule": [],
+      "seed": 7
+    },
+    "low_99": {
+      "directory": "low/99",
+      "input_hash": "688701a4da7fd1f424a41e4ad2454f130610d9b4786cfa71c4fe7a8992d84037",
+      "scenario": "low",
+      "schedule": [],
+      "seed": 99
+    },
+    "uneven_42": {
+      "directory": "uneven/42",
+      "input_hash": "1a286b6ce73f2fd31c7deafe6ab21d9299a0de2d8c4e7ad5737ddb96a3077725",
+      "scenario": "uneven",
+      "schedule": [],
+      "seed": 42
+    },
+    "uneven_7": {
+      "directory": "uneven/7",
+      "input_hash": "784b6ca91b09f949acd502f942d2067bb467652a76ebec39be2af35332185b84",
+      "scenario": "uneven",
+      "schedule": [],
+      "seed": 7
+    },
+    "uneven_99": {
+      "directory": "uneven/99",
+      "input_hash": "e96e5a213c2b775fd0e282d3e5cc065bf32bf20b825748682098c9c3bf61f573",
+      "scenario": "uneven",
+      "schedule": [],
+      "seed": 99
+    }
+  },
+  "network_id": "single"
+}

@@ -1,0 +1,4 @@
+# SUMO benchmark hashes cover the exact bytes, including line endings.
+*.xml text eol=lf
+*.sumocfg text eol=lf
+*.json text eol=lf
