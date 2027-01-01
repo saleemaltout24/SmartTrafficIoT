@@ -8,6 +8,8 @@ import {
 export const API_ORIGIN = "http://127.0.0.1:8000";
 const PREFIX = "/api/v2";
 const TIMEOUT_MS = 5000;
+/** The server checks every frame of every run first: about 1.5 s for each 180-tick run. */
+const COMPARE_TIMEOUT_MS = 120_000;
 
 const CODES: ApiError["code"][] = [
   "unknown_run", "missing_tick", "inactive_run", "late_event", "duplicate_id", "incompatible_runs",
@@ -68,12 +70,12 @@ export class ApiClient {
   }
 
   compare(runIds: string[]): Promise<Comparison> {
-    return this.call("/comparisons", isComparison, { run_ids: runIds });
+    return this.call("/comparisons", isComparison, { run_ids: runIds }, COMPARE_TIMEOUT_MS);
   }
 
-  private async call<T>(route: string, valid: (v: unknown) => v is T, body?: unknown): Promise<T> {
+  private async call<T>(route: string, valid: (v: unknown) => v is T, body?: unknown, timeout = TIMEOUT_MS): Promise<T> {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => abort.abort(), timeout);
     try {
       let response: Response;
       let data: unknown;

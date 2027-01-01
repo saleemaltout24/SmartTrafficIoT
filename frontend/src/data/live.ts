@@ -117,7 +117,7 @@ export class LiveClient {
         return;
       }
       this.retry(() => this.connect(runId), event.code === 1013
-        ? "The browser fell behind the stream" : "The live connection was lost");
+        ? "The server interrupted the stream" : "The live connection was lost");
     };
   }
 

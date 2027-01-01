@@ -87,4 +87,11 @@ test("a server that never answers times out", async () => {
   const result = failureOf(new ApiClient(hang).runs());
   await vi.advanceTimersByTimeAsync(5000);
   expect(await result).toEqual(["unavailable", 0]);
+  // A comparison of all benchmark runs takes the real server far longer than any other request.
+  const settled = vi.fn();
+  const comparing = failureOf(new ApiClient(hang).compare([RUN])).then(settled);
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(settled).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(20_000);
+  await comparing;
 });

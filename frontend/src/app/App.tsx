@@ -37,7 +37,6 @@ export function App({ api, live, mock }: Source) {
   }, [connection, reload]);
 
   const page = () => {
-    if (route.page === "analytics") return <Analytics />; // Compares runs, so it needs no live frame.
     if (!runs && error) {
       return <Empty title="The traffic server is not running">
         <p>{error}. This page keeps trying and opens by itself once the server is up.</p>
@@ -45,6 +44,9 @@ export function App({ api, live, mock }: Source) {
       </Empty>;
     }
     if (!runs) return <Empty title="Loading runs" />;
+    // Compares finished runs, so it needs no live frame.
+    // WP-05 merged? Import { Analytics as Comparison } from "@analytics" and pass it as View.
+    if (route.page === "analytics") return <Analytics api={api} runs={runs} mock={mock} View={null} />;
     if (connection === "unknown_run") {
       return <Empty title="This run does not exist"><p>Choose another run from the list at the top.</p></Empty>;
     }
