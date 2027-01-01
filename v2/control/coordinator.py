@@ -51,6 +51,7 @@ class _Network:
         self.schedule = Schedule(spec, network["junctions"])
         self.statuses: dict[str, Status] = {}
         self.observations: dict[str, Observation] = {}
+        self.outcomes = {}
         self.masks = {j: [] for j in self.junctions}
         self.post_commit_fault = False
 
@@ -125,8 +126,45 @@ class _Network:
                             or plan["ack_id"] != accepted["command_id"]
                             or plan["until"] != previous["until"] + 1):
                         raise RuntimeError(f"Unmatched extension for {j}")
+            if tick:
+                self._verify_transition(j, tick, plan, accepted)
+            elif plan["epoch"] != 0:
+                raise RuntimeError("Invalid startup epoch")
             plans.append(deepcopy(plan))
         return plans, health
+
+    def _verify_transition(self, j, tick, plan, command):
+        """Cross-check history beyond the shared single-message validator."""
+        previous = self.statuses[j]["plan"]
+        changed = previous["state"] != plan["state"]
+        if (plan["epoch"] != previous["epoch"] + int(changed)
+                or plan["since"] != (tick if changed else previous["since"])):
+            raise RuntimeError("Invalid actuator transition history")
+        if plan["state"] == "yellow":
+            if changed and plan["cause"] == "end" and (
+                    command is None or command["action"] != "end" or plan["ack_id"] != command["command_id"]):
+                raise RuntimeError("Unmatched end confirmation")
+            if changed and plan["cause"] == "deadline" and tick != previous["until"]:
+                raise RuntimeError("Premature deadline")
+            if (previous["state"] == "red"
+                    or plan["signals"] != previous["signals"].replace("G", "y")
+                    or (changed and tick - previous["since"] < c.MIN_GREEN_S
+                        and plan["cause"] != "ineligible")):
+                raise RuntimeError("Invalid yellow clearance")
+        if plan["state"] == "red" and not changed and plan["until"] < previous["until"]:
+            raise RuntimeError("Shortened red hold")
+        if plan["state"] == "red" and changed and plan["cause"] != "fault":
+            if previous["state"] != "yellow" or tick != previous["until"]:
+                raise RuntimeError("Skipped clearance")
+        if plan["state"] == "green":
+            if j not in self.observations and tick - plan["since"] >= c.MIN_GREEN_S:
+                raise RuntimeError("Stale green continued past minimum")
+            if changed and any(
+                link["id"] in self.masks[j] and link["id"].split(".")[1] == plan["phase"][-1]
+                and plan["signals"][link["index"]] != "G"
+                for link in self.junctions[j]["links"]
+            ):
+                raise RuntimeError("Incomplete start mask")
 
     def frame(self, tick: int, plans: list[Plan], health: dict, result: Result) -> Frame:
         if not matches(result, Result) or result["confirmed"] != plans:
@@ -136,7 +174,18 @@ class _Network:
                 or not all(fresh_observation(o, self.run_id, o["junction_id"], tick + 1)
                            for o in observations)):
             raise RuntimeError(f"Incomplete simulation observations at tick {tick}")
-        self.schedule.verify(result["events"])
+        self.schedule.verify(result["events"], tick + 1)
+        outcomes = {o["id"]: o for o in result["outcomes"]}
+        for records in (result["vehicles"], result["outcomes"]):
+            ids = [record["id"] for record in records]
+            if ids != sorted(set(ids)):
+                raise RuntimeError("Duplicate or unordered vehicle records")
+        for vehicle, old in self.outcomes.items():
+            new = outcomes.get(vehicle)
+            if new is None or any(old[k] is not None and old[k] != new[k]
+                                  for k in old if k != "wait_s") or new["wait_s"] < old["wait_s"]:
+                raise RuntimeError("Cumulative outcome lost or rewritten")
+        self.outcomes = {key: value.copy() for key, value in outcomes.items()}
         statuses = [Status(**_header(self.run_id, j, tick), plan=plan, health=health[j])
                     for j, plan in zip(self.junctions, result["confirmed"])]
         return Frame(v=c.SCHEMA_VERSION, run_id=self.run_id, tick=tick, time_s=tick+1,
@@ -187,7 +236,7 @@ def _run(spec, engine, bus, store, api, *, actuator_factory, clock):
             started = clock.monotonic()
             due = control.schedule.drain(tick, api.drain())
             events = engine.events(tick, due)
-            control.schedule.verify(events)
+            control.schedule.verify(events, tick)
             plans, health = control.advance(tick, events)
             # Keep a separate expected copy so a mutating adapter cannot mask a mismatch.
             result = engine.step(tick, deepcopy(plans))

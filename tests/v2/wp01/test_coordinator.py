@@ -81,7 +81,13 @@ class CoordinatorTests(unittest.TestCase):
         signature = inspect.signature(ports.Run.__call__)
         self.assertEqual(inspect.signature(run), signature.replace(
             parameters=list(signature.parameters.values())[1:]))
-        self.factory.side_effect = fakes.Actuator
+        # The adaptive trace acknowledges an end. Baselines expire naturally.
+        baseline = [dict(f["statuses"][0]["plan"]) for f in self.trace]
+        for plan in baseline[12:15]:
+            plan.update(cause="deadline", ack_id=None)
+        self.factory.side_effect = None
+        self.factory.return_value = self.actuator(self.engine.reset.return_value["junctions"][0], self.run_id)
+        self.factory.return_value.advance.side_effect = baseline
         self.spec.update(policy="adaptive_v1", horizon=18)
         # The recorded actuator uses ten-second starts on both arms. Feed it
         # moving demand (one vehicle, zero stopped) at both baseline decisions.
@@ -625,3 +631,122 @@ class CoordinatorTests(unittest.TestCase):
         self.assertIsNone(self.commands()[12])
         self.assertEqual(self.engine.step.call_count, 12)
         self.assert_closed()
+
+    def test_competing_ambulances_during_closure_and_reopening(self):
+        self.disruption("blockage", "J01.W.out.1", 5, 14, "cleared")
+        block = self.spec["schedule"][0]
+        east = dict(block, kind="ambulance", event_id="a", vehicle_id="east",
+                    lane_id="J01.E.in.1", end=20)
+        north = dict(east, event_id="b", vehicle_id="north", lane_id="J01.N.in.1")
+        self.spec["schedule"] = [east, north, block]
+        events = self.engine.events.side_effect
+        step = self.engine.step.side_effect
+
+        def ambulances(tick):
+            return [dict(req, state="scheduled" if tick < 5 else "active",
+                         activated=None if tick < 5 else 5, resolved=None, reason=None)
+                    for req in (east, north)]
+
+        def before(tick, due):
+            return ambulances(tick) + events(tick, due[2:])
+
+        def after(tick, plans):
+            result = step(tick, plans)
+            pair = ambulances(tick)
+            if tick == 19:
+                pair[0].update(state="passed", resolved=20)
+                pair[1].update(state="expired", resolved=20)
+            if tick >= 5:
+                result["outcomes"] = [
+                    dict(id=vehicle, kind="ambulance", origin=arm, junction_id="J01",
+                         scheduled=5, entered=5, passed=20 if tick == 19 and arm == "E" else None,
+                         arrived=None, wait_s=0)
+                    for vehicle, arm in (("east", "E"), ("north", "N"))]
+            result["events"] = pair + result["events"]
+            return result
+
+        self.engine.events.side_effect = before
+        self.engine.step.side_effect = after
+
+        self.assertEqual(self.execute()["state"], "finished")
+        self.assertEqual([cmd["action"] for cmd in self.commands() if cmd],
+                         ["start", "extend", "extend", "end", "start"])
+        self.assertEqual(self.commands()[19]["phase"], "J01.PE")
+        self.assertEqual([e["state"] for e in self.frames()[-1]["events"]],
+                         ["passed", "expired", "cleared"])
+
+    def test_outage_during_ambulance_service_requires_red_then_fresh_restart(self):
+        self.disruption("ambulance", "J01.N.in.1", 4, 20, "passed")
+        self.bus.health.side_effect = lambda: (not 5 <= self.clock.now < 10, int(self.clock.now >= 5))
+        plans = list(self.factory.return_value.advance.side_effect)
+        for tick in range(5, 13):
+            plans[tick] = dict(self.red, epoch=2, cause="fault", since=5, until=min(tick, 10)+3)
+        for tick in range(13, 20):
+            plans[tick] = dict(plans[2], epoch=3, since=13, until=23,
+                               ack_id="J01_13" if tick == 13 else None)
+        self.factory.return_value.advance.side_effect = plans
+        self.assertEqual(self.execute()["state"], "finished")
+        self.assertEqual(self.health()[5:13], ["offline"]*6 + ["ok"]*2)
+        self.assertEqual(self.commands()[5:13], [None]*8)
+        self.assertEqual(self.commands()[13]["command_id"], "J01_13")
+        self.assertEqual(self.commands()[13]["phase"], "J01.PN")
+
+    def test_missing_emergency_observation_recovers_before_deadline(self):
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        self.intercept(lambda batch: [(t, p) for t, p in batch
+                                      if not (t.endswith("/sensors") and p["tick"] == 6)])
+        self.assert_recovery("passed", 13)
+        self.assertEqual(self.health()[7:9], ["timeout", "ok"])
+        self.assertFalse(self.actuators["J01"].advance.call_args_list[7].args[2])
+        self.assertIsNone(self.commands()[7])
+
+    def test_terminal_event_cannot_be_reactivated(self):
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        events = self.engine.events.side_effect
+        self.engine.events.side_effect = lambda t, due: events(13 if t == 14 else t, due)
+        with self.assertRaisesRegex(RuntimeError, "terminal event"):
+            self.execute()
+        self.assertEqual(len(self.frames()), 14)
+
+    def test_cumulative_outcomes_cannot_disappear(self):
+        step = self.engine.step.side_effect
+        self.engine.step.side_effect = lambda t, p: (dict(step(t, p), outcomes=[])
+                                                      if t == 2 else step(t, p))
+        with self.assertRaisesRegex(RuntimeError, "Cumulative outcome"):
+            self.execute()
+        self.assertEqual(len(self.frames()), 2)
+
+    def test_clearance_must_preserve_the_green_mask(self):
+        self.scripted_extensions()
+        plans = list(self.factory.return_value.advance.side_effect)
+        plans[14]["signals"] = "yrrrrrrrrrrr"
+        self.factory.return_value.advance.side_effect = plans
+        with self.assertRaisesRegex(RuntimeError, "Invalid yellow"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 14)
+
+    def test_production_wiring_uses_shared_database_and_frozen_constructors(self):
+        from v2.control.composition import run_scenario
+        peers = {"v2.backend": Mock(Store=Mock(return_value=self.store), Api=Mock(return_value=self.api)),
+                 "v2.simulation": Mock(Engine=Mock(return_value=self.engine)),
+                 "v2.iot": Mock(Bus=Mock(return_value=self.bus))}
+        with patch.dict("sys.modules", peers):
+            self.assertEqual(run_scenario(self.spec)["state"], "finished")
+        peers["v2.backend"].Store.assert_called_once_with(c.DB_PATH)
+        self.api.start.assert_called_once_with(c.DB_PATH, self.run_id)
+
+    def test_end_confirmation_must_have_a_live_echo(self):
+        self.scripted_extensions()
+        self.intercept(lambda batch: [(t, p) for t, p in batch if p.get("action") != "end"])
+        with self.assertRaisesRegex(RuntimeError, "Unmatched end"):
+            self.execute()
+        self.assertEqual(self.engine.step.call_count, 14)
+
+    def test_repeated_ambulance_runs_match_except_utc(self):
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        self.execute()
+        self.disruption("ambulance", "J01.N.in.1", 5, 20, "passed")
+        self.execute()
+        frames = [dict(f, committed_at=None) for f in self.frames()]
+        self.assertEqual(len(frames), 40)
+        self.assertEqual(frames[:20], frames[20:])

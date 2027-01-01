@@ -8,6 +8,7 @@ class Schedule:
         self.horizon = spec["horizon"]
         self.lanes = {j["id"]: {lane["id"] for lane in j["lanes"]} for j in junctions}
         self.requests: dict[str, Request] = {}
+        self.previous: dict[str, Event] = {}
         self.initial = self.register(0, spec["schedule"])
         if len(self.initial) != len(spec["schedule"]):
             raise ValueError("Duplicate scenario event ID")
@@ -38,7 +39,7 @@ class Schedule:
             batch.extend(self.initial)
         return sorted(batch, key=lambda e: (e["at"], e["event_id"]))
 
-    def verify(self, events: list[Event]) -> None:
+    def verify(self, events: list[Event], boundary: int) -> None:
         if ([e["event_id"] for e in events] != sorted(self.requests)
                 or any(not valid_event(e) for e in events)):
             raise RuntimeError("Invalid or incomplete event snapshot")
@@ -46,3 +47,13 @@ class Schedule:
             request = self.requests[event["event_id"]]
             if any(event[key] != value for key, value in request.items()):
                 raise RuntimeError("Engine changed registered event identity")
+
+            prior = self.previous.get(event["event_id"])
+            if prior and prior["resolved"] is not None and prior != event:
+                raise RuntimeError("Engine changed a terminal event")
+            if prior and prior["activated"] is not None and prior["activated"] != event["activated"]:
+                raise RuntimeError("Engine changed event activation")
+            if ((event["activated"] is not None and event["activated"] > boundary)
+                    or (event["resolved"] is not None and event["resolved"] > boundary)):
+                raise RuntimeError("Future event transition")
+            self.previous[event["event_id"]] = event.copy()
