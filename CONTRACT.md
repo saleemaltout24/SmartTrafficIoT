@@ -1,299 +1,213 @@
-# SmartTrafficIoT integration contract
+# SmartTrafficIoT V2 shared contract
 
-Shared development foundation. All five work packages are unassigned. This document defines the interfaces for the software-only COM469 project. It uses the project proposal, AGENTS.md, REQUIREMENTS.md, PLANS.md, and README.md as its scope. Python 3.10+, Paho MQTT, Mosquitto, Streamlit, SQLite, Plotly, and standard-library unittest are the agreed stack. The intersection has four approaches and straight-through traffic only. There is no physical equipment, machine learning, blockchain, fuzzy logic, SUMO, or Docker.
+Approved V2 foundation. Changes require coordinated review. Shared records, protocols, validation and test doubles are executable. Package implementations remain future work. The [original contract](docs/CONTRACT-v1.md) is preserved verbatim for v1.0.0 at 3cf1ac3e6b8ea212687dd12e8e631a468ee27e51. Its ownership rules apply only to legacy maintenance. See [architecture](ARCHITECTURE.md).
 
-## 1. Architecture and work packages
+## 1. Exclusive ownership
 
-Run one application process (`python main.py`), one local Mosquitto broker, and an optional independent dashboard process (`streamlit run dashboard.py`). Main wires components together and serializes tick work onto one thread. Paho's background callbacks enqueue events for main. The dashboard opens SQLite read-only. Only main writes the live database.
+All five packages are unassigned. Paths ending in / include all descendants, subject to the single Analytics exception.
+
+| Package | Branch | Exclusive implementation and test paths | Runtime dependencies |
+|---|---|---|---|
+| WP-01 control and orchestration | feature/controller-v2 | v2/control/ and tests/v2/wp01/ | WP-02 Engine, WP-03 Bus and Actuator, WP-05 Store and API |
+| WP-02 network and detectors | feature/simulation-v2 | v2/simulation/, scenarios/v2/ and tests/v2/wp02/ | SUMO, shared types |
+| WP-03 MQTT and safety | feature/iot-v2 | v2/iot/ and tests/v2/wp03/ | Paho, local broker, shared manifest |
+| WP-04 browser | feature/frontend-v2 | frontend/src/ except frontend/src/analytics/, frontend/public/, frontend/index.html and frontend/tests/wp04/ | WP-05 HTTP and WS, Analytics component |
+| WP-05 backend and evidence | feature/backend-v2 | v2/backend/, tests/v2/wp05/, tests/v2/integration/, frontend/src/analytics/ including its tests, docs/results/v2/ | SQLite, FastAPI, Uvicorn, shared types |
+
+Everything else is coordinated foundation scope. This includes all legacy paths, documentation, dependency manifests and locks, launchers, CI, v2/__init__.py, v2/shared/{config,types,validation,ports}.py, tests/v2/{fixtures,foundation}/, frontend tool configuration and frontend/shared/. No package edits another package or duplicates shared types. Use one dedicated review for interface, consumer migration and fixtures. No start dependency on another feature branch. Place shared interfaces in v2.shared.ports and import concrete peers only in the WP-01 composition entry point. Only the WP-04 test mode resolves @analytics to frontend/shared/AnalyticsStub.tsx. The coordinated foundation owns frontend/tests/analytics/ for the props seam, frontend/shared/analytics.ts for AnalyticsProps, and all tsconfig files. The production @analytics alias resolves to the WP-05 component. The scaffold does not import that component before it exists. Run WP-05 component tests without the shell. Integrated builds must use the real component.
+
+## 2. Wire and domain notation
+
+Records below specify every required key. Colon separates key and type, brackets denote arrays, ? means nullable, pipes denote alternatives. Bare lowercase enum values are literal JSON strings. Python equivalents are TypedDict records with lists and None. Reject extra or missing keys, duplicate JSON keys, invalid UTF-8, booleans as numbers and nonfinite numbers. I is integer 0…9007199254740991, F finite number, N nonnegative F, B boolean, S nonempty string. IDs other than structured IDs match [A-Za-z0-9_-]{1,64} in full. Run is a lowercase canonical UUIDv4 string. UTC is YYYY-MM-DDTHH:mm:ss.sssZ. Arrays of keyed objects are unique and ordered by ID unless specified otherwise.
+
+- J is J01 through J99, mandatory J01 and optional J02 initially. Road R is N, E, S or W, meaning origin arm, in that clockwise order. Road identity is (J,R).
+- Lane L is J.R.in.k or J.R.out.k with k in 0,1,2 from right to left in travel direction. Movement M is J.R.turn with turn R,T,L for right, through, left respectively. Incoming index k maps to that turn and the same outgoing index on the destination arm. Public IDs use dots. SUMO generates edge IDs J.R.in and J.R.out with lane suffix _k. Use v2.shared.config.sumo_lane to map, for example, J01.N.in.0 to J01.N.in_0. Translate back through the verified manifest. Internal lanes never enter the 24-lane list. Destination offset from origin in clockwise order is 3,2,1 respectively.
+- Phase P is J.PN, J.PE, J.PS or J.PW in that order. One protected origin per phase, three independent lanes. This conservative plan sacrifices parallel opposing flows. For different movements conflict = different origins OR shared incoming lane OR shared exit lane OR crossing internal paths. Same movement never conflicts with itself. Validate symmetric matrix with false diagonal against SUMO foes and reject any unsafe or unmapped phase. Verify actual controlled links and use valid_junction(junction: Junction, foes: set[tuple[int, int]]) -> bool with physical SUMO request pairs translated into TLS link indices, including split internal turns. Missing foe evidence fails closed. Never allow permissive movements. No uncontrolled turns.
+- Link index is 3 × road ordinal starting at zero + k. The 12-character signal string uses r,y,G in that order of links. Only the eligible subset of one phase can be green. Example full north green is GGGrrrrrrrrr. Manifest must match actual TraCI controlled links exactly. Reject mismatched networks.
+- Point = [F,F] in SUMO metres east,north. Lane = {id:L,shape:[Point],width_m:N,length_m:N}, at least two points and positive dimensions. Link = {index:I,id:M,from_lane:L,to_lane:L}. Junction = {id:J,tls_id:S,lanes:[Lane],links:[Link],conflicts:[[B]]}. Links sorted by index, matrix 12×12 in link order. Map = {network_id:ID,bounds:[F,F,F,F],junctions:[Junction]} with nondegenerate xmin,ymin,xmax,ymax including geometry. Exactly 24 lanes per junction. ID means the generic ID above.
+
+## 3. Runtime ports and observations
+
+Concrete package symbols will be exported by their package __init__.py. Import structural protocols directly from v2.shared.ports (including Run and Compare for the two functions) and records from v2.shared.types. WS uses StreamMessage = FrameMessage | Heartbeat | Finished. TypeScript equivalents are generated in frontend/shared/types.ts. Shared records, aliases and Protocols live in v2/shared/. Arguments are positional or keyword. Constructors take no arguments unless shown. WP-01 creates one Controller and Actuator per junction and injects a Store and Api into run. All calls synchronous except HTTP/WS handlers. Invalid configuration raises ValueError before stepping. Runtime port failure raises RuntimeError and invokes section 5.
+
+```python
+# WP-01 v2.control
+run(spec: Spec, engine: Engine, bus: Bus, store: Store, api: Api) -> RunInfo
+Controller(policy: Policy, junction: Junction)
+Controller.decide(tick: int, observation: Observation, status: Status,
+                  events: list[Event]) -> Command | None
+# WP-02 v2.simulation
+Engine.reset(spec: Spec) -> Map
+Engine.events(tick: int, due: list[Event]) -> list[Event]
+Engine.step(tick: int, plans: list[Plan]) -> Result
+Engine.red() -> None
+Engine.close() -> None
+# WP-03 v2.iot
+Bus.start(run_id: str, network: Map) -> None
+Bus.health() -> tuple[bool, int]  # subscribed, connection generation
+Bus.publish(topic: str, payload: dict) -> None
+Bus.drain() -> list[tuple[str, dict]]
+Bus.close() -> None
+Actuator(junction: Junction, run_id: str)
+Actuator.advance(tick: int, enabled: bool, fresh: bool, eligible: list[str],
+                 command: Command | None) -> Plan
+# WP-05 v2.backend
+Store(path: str)
+Store.start(info: RunInfo, network: Map) -> None
+Store.write(frame: Frame) -> None
+Store.finish(info: RunInfo) -> None
+Store.latest(run_id: str) -> Frame | None
+Store.close() -> None
+Api.start(path: str, run_id: str) -> None
+Api.drain() -> list[Request]
+Api.committed(frame: Frame) -> None
+Api.close() -> None
+compare(path: str, run_ids: list[str]) -> Comparison
+```
+
+Policy = fixed | adaptive_v1 | adaptive_v2. Scenario = low | balanced | uneven | ambulance | blockage.
+Spec = {run_id:Run,scenario:Scenario,policy:Policy,seed:I,horizon:I,network_id:ID,demand_id:ID,schedule:[Request]}. Positive horizon in ticks. Resolve IDs via scenarios/v2/ manifest only.
+RunInfo = {spec:Spec,state:running|finished|failed,started_at:UTC,ended_at:UTC?,reason:S?,revision:S,sumo_version:S,input_hash:S}. Hash is lowercase SHA-256 hex of canonical sorted relative input filenames and file contents, each prefixed by its byte length as unsigned 8-byte big-endian. Include network, routes, detector definitions, configuration and timing profile. Compare schedules separately ignoring run identity.
+
+- Sample = {lane_id:L,queue:I,count:I,speed_mps:N,wait_s:N,exit_free_m:N}. One per inbound lane. Last-step vehicle count, queue with speed below 0.1 m/s, mean speed (0 if empty), longest current continuous stopped wait (0 if none), free distance from exit start to nearest rear bumper clamped to [0,exit length]. Queue ≤ count. Demand exists if count > 0.
+- Vehicle = {id:ID,kind:normal|ambulance,x:F,y:F,heading_deg:N,speed_mps:N,lane_id:L?,wait_s:N}. Front bumper, clockwise degrees from north in [0,360), null lane on internal or connecting edges. Accumulate stopped seconds per vehicle.
+- Outcome = {id:ID,kind:normal|ambulance,origin:R,junction_id:J,scheduled:I,entered:I?,passed:I?,arrived:I?,wait_s:N}. One per scheduled vehicle due by the frame, including pending insertion. Passage is first crossing of the origin stop line, arrival is network exit. For multi-junction routes origin means first controlled junction. Times are logical boundary seconds. Set entered at insertion, passed and arrived at end of observed step. Never discard completed vehicles.
+- Plan = {junction_id:J,epoch:I,state:red|green|yellow,phase:P?,since:I,until:I,signals:S,ack_id:ID?,cause:startup|start|deadline|end|ineligible|stale|fault|clearance}. Phase null exactly in red. since is start tick of current state, until exclusive deadline or earliest release tick in red. ack_id only on accepted tick. cause records entry to the state and persists on holds and extensions. Use clearance for yellow to red, fault on forced red. Precedence on simultaneous triggers is fault, ineligible, stale, accepted end, deadline. Result = {confirmed:[Plan],observations:[Observation],vehicles:[Vehicle],outcomes:[Outcome],events:[Event]}. Compare actual signals before and after step with requested plans. Confirmed copies plans only on exact match. Engine retains spec and event state. Return all events including terminal states. Engine.events returns current full event list after applying due changes, without advancing time.
+
+## 4. Clock and transport
+
+The shared validation module also exports eligible(junction: Junction, observation: Observation, events: list[Event]) -> list[str] for WP-01 and the controller. Return movement IDs in link order using §5, with active closures for this junction only. WP-03 validates membership and pairwise safety, independent of policy ranking. For noncritical stale ticks WP-01 uses the retained mask as described in §5. WP-01 wraps Result as Frame and constructs Status using the corresponding confirmed plan. All nested headers must match Frame. Store.finish receives state finished or failed, ended_at and a reason on failure. Api.start opens after Store.start. On shutdown let streams see terminal metadata before Api.close.
+
+One reset at time zero with explicit SUMO seed, one-second step length, no autonomous changes or teleportation. Establish verified red and subscribed broker before tick 0. Tick t covers [t,t+1). Use 1× monotonic pacing, never skip or catch up ticks. Only WP-01 advances time.
+
+1. Drain API and schedule events, apply due transitions via Engine.events. Compute safe eligibility from current closures and previous sensor samples. At t=0 no eligible links. Take the previous complete observations through MQTT. Recheck generation before using any inbox batch.
+2. For each J in order decide from observation t−1, previous committed Status and current events. At startup or stale input skip decisions. Publish commands and consume validated MQTT echoes for this tick before advance. No direct local bypass. Pass eligible M values in link order and at most one live command to each actuator. Sample broker health again before applying. A generation change during a batch invalidates the whole network batch. No command is required for a hold.
+3. Call Engine.step once for the entire network, installing all plans before simulationStep(). Read back states, gather measurements and event results. Commit one Frame. Notify API and publish observations and statuses. In outage continue verified red snapshots with local observations but never use those observations for control.
+4. Wait for each expected observation echo before the next decision. Each command or observation batch has a 250 ms wall budget from first publish. Retry missing messages once at 125 ms with identical bytes. Buffer by identity, never apply twice. Missing command echo means no accepted change. Missing observation means stale. Do not reorder simulated ticks around network delays. Mark timeouts degraded and exclude affected benchmark runs. No accelerated mode in this release.
+
+MQTT 3.1.1, 127.0.0.1:1883, Paho callback API v2, clean session, QoS 0, retain false. Reject retained messages. Prefix `traffic/v2/{run_id}/{junction_id}/`. Exact suffixes below. Shared header H = {v:2,run_id:Run,junction_id:J,tick:I}. Plus means merge fields at top level.
+
+| Suffix | Payload | Producer → consumer |
+|---|---|---|
+| sensors | Observation = H + {samples:[Sample]} | Engine via coordinator → controller |
+| command | Command = H + {command_id:ID,epoch:I,action:start\|extend\|end,phase:P,duration_s:I} | Controller → actuator |
+| status | Status = H + {plan:Plan,health:ok\|warming\|stale\|offline\|timeout} | Coordinator → observers |
+| events | EventMessage = H + {events:[Event]} | Coordinator → observers |
 
 ```text
-Simulator → virtual sensors → MQTT broker → controller
-Controller → MQTT broker → virtual lights → MQTT status
-Virtual lights → applied state → simulator
-Main → tick snapshots → SQLite → Streamlit / evaluation
-Main → system heartbeat → MQTT broker
+{"v":2,"run_id":"12345678-1234-4234-8234-123456789abc","junction_id":"J01","tick":2,"command_id":"J01_2","epoch":0,"action":"start","phase":"J01.PN","duration_s":10}
 ```
 
-Controller decisions consume MQTT-delivered readings. The lights consume MQTT-delivered commands and publish their applied state. Main reads that same applied state directly from the in-process actuator for simulation and persistence so neither depends on the arrival time of a status echo. SQLite stores locally generated sensor samples even during broker downtime. MQTT status topics also support command-line observers.
+Use v2.shared.validation.decode(topic: str, raw: bytes, *, retained: bool = False) -> dict for wire input. Invalid input raises ValueError. Validate closed schemas via v2.shared.validation.validate(topic: str, payload: object) -> bool and validate contextual membership at consumption. Require exact topic/header agreement, 12 distinct inbound samples for that J, event targets and plan IDs local, valid signal alphabet and phase mask. Reject foreign run, wrong epoch, future, expired and duplicate data. Command ID is J + underscore + decimal tick. Commands valid only at issue tick. Observation cache keyed by (run,J,tick), usable only at t+1. Use live_command(command: Command, run_id: str, tick: int, plan: Plan) -> bool for temporal admission against the previous Plan and fresh_observation(observation: Observation, run_id: str, junction_id: str, tick: int) -> bool for tick freshness. Consumers still own eligibility, connection generation, duplicate handling and fault stops. First valid payload wins, conflicting duplicates mark a fault. Status and events are advisory, publish once per committed tick per J with only that J's events. No command replay from status.
 
-| Package | Branch and ownership | Inputs and outputs | Dependencies and completion |
-| --- | --- | --- | --- |
-| WP-01 Traffic Controller and System Integration | `feature/controller` · `controller.py`, `main.py` | Valid sensor messages, applied snapshots, config, and broker events in. Safe group commands, run orchestration, heartbeat, and stored tick bundles out. | Develop controller with message fixtures and main with fakes for WP-02, WP-03, and WP-05. Complete when timing decisions, alternating requests, degraded operation, and lifecycle checks pass. |
-| WP-02 Traffic Simulation and Virtual IoT Sensors | `feature/simulation` · `simulation.py`, `sensors.py` | Seed, arrival probabilities, tick, and applied lights in. FIFO queue changes, vehicle departures, and four sensor messages out. | Accept plain dictionaries and fake publisher at the integration boundary. Complete when deterministic arrivals, FIFO service, counts, and payloads pass independently. |
-| WP-03 MQTT Communication and Virtual Actuators | `feature/mqtt` · `mqtt_client.py`, `traffic_lights.py`, `mosquitto.conf` | Host, port, topics, ticks, and decoded commands in. Connection state, incoming messages, and authoritative applied snapshots out. | Use a fake Paho client and direct command fixtures. Complete when adapter, state machine, fail-safe and local broker round-trip checks pass. |
-| WP-04 Streamlit Dashboard and Visualization | `feature/dashboard` · `dashboard.py`, `assets/` | SQLite path and read-model rows in. Live intersection view, queue chart, performance and health displays out. | Develop with a fake read interface or fixture database built from this schema. Complete when empty, running, stale, and finished views render correctly and refresh independently. |
-| WP-05 SQLite Database, Testing and Performance Analysis | `feature/database` · `database.py`, `evaluation.py`, `tests/integration/` | Tick bundles and run metadata in. Transactional storage, read snapshots, and reproducible run comparisons out. | Develop with temporary SQLite files and generated rows. Complete when storage and metric tests pass independently and the integrated acceptance suite passes once the components are assembled. |
+Subscribe to exact sensors and command topics for every J. Ready only after all SUBACKs. Increment generation on disconnect, discard queued data and pending retries, reconnect with 1,2,4,8,16,30 s capped backoff and resubscribe. Fail startup after 30 s. Treat changed generation, publish failure or missing subscription as offline. Reject any batch straddling a change. Health precedence offline, timeout, warming (tick 0), stale, ok. Health describes control inputs for that tick. Postcommit failures affect next tick.
 
-Each package owns its unit tests under `tests/unit/wp01/` through `tests/unit/wp05/` respectively. Use `unittest` discovery separately for each directory. WP-05 owns integration tests, with other packages supplying fixtures through their own tests or agreed shared changes.
+## 5. Control and safety
 
-## 2. Shared configuration and data types
+Constants in seconds = ticks. Minimum green 10, maximum 40, fixed 30, yellow 3, all-red 2. For each movement require open origin and destination lanes and exit_free_m ≥ 8. A start releases all eligible links of exactly one phase. No new links during green. Actuator checks scope, epoch, tick, ID, phase, action, eligibility and every pair against the matrix independently. Invalid requests have no effect. Controller never supplies signal strings.
 
-| Constant | Value |
-| --- | --- |
-| `ROADS` | `("north", "south", "east", "west")` in this order |
-| `GROUPS` | `{"ns": ("north", "south"), "ew": ("east", "west")}` |
-| `LIGHT_STATES` | `("red", "yellow", "green")` |
-| `SIMULATION_INTERVAL_S`, `SENSOR_INTERVAL_S`, `DASHBOARD_REFRESH_S` | `1` each |
-| `MIN_GREEN_S`, `MAX_GREEN_S`, `FIXED_GREEN_S` | `10`, `40`, `30` |
-| `YELLOW_S`, `ALL_RED_S` | `3`, `2` |
-| `MQTT_HOST`, `MQTT_PORT` | `"localhost"`, `1883` |
-| `SENSOR_STALE_TICKS`, `COMMAND_MAX_AGE_TICKS` | `3`, `2` |
-| `DASHBOARD_STALE_S`, `DISCHARGE_PER_ROAD_PER_TICK` | `5`, `1` |
-| `SCHEMA_VERSION`, `DEFAULT_DB_PATH`, `DEFAULT_SEED` | `1`, `"traffic.sqlite3"`, `42` |
-| `DEFAULT_ARRIVAL_PROBABILITIES` | `0.30` for all four roads |
-| `ARRIVALS_PER_ROAD_PER_TICK`, `ADAPTIVE_SECONDS_PER_QUEUED_VEHICLE` | `1`, `2` |
-| `MQTT_PROTOCOL`, `MQTT_QOS`, `MQTT_CLEAN_SESSION`, `MQTT_RETAIN` | `"3.1.1"`, `0`, `True`, `False` |
-| `MQTT_RECONNECT_MIN_S`, `MQTT_RECONNECT_MAX_S`, `MQTT_STARTUP_TIMEOUT_S` | `1`, `30`, `30` |
-| `MAX_WIRE_INTEGER`, `WIRE_TIMESTAMP_FORMAT` | `2**63 - 1`, `"%Y-%m-%dT%H:%M:%S.%fZ"` (validate exactly three fractional digits) |
-| `SQLITE_BUSY_TIMEOUT_S`, `DASHBOARD_HISTORY_TICKS`, `DASHBOARD_DB_ENV_VAR` | `5`, `60`, `"SMARTTRAFFIC_DB_PATH"` |
-| `SENSOR_TOPICS`, `LIGHT_COMMAND_TOPIC`, `LIGHT_STATUS_TOPIC`, `SYSTEM_STATUS_TOPIC` | Exact topics in section 4. `SENSOR_TOPICS` maps roads to topics. |
+Initial red since 0 until 2, epoch 0. Increment epoch once per state transition including forced transitions. Commands reference the previous committed epoch. Evaluate at the start of tick t. The controller returns None while yellow, before red release, when holding, or when a deadline can expire naturally. Apply a start only while fresh. Validate phase membership and duration before accepting a request. Continue state age on a hold. On repeated critical red ticks preserve since and epoch while advancing until.
 
-All five branches start from the same revision containing `config.py`, `contracts.py`, and the shared fixtures. Import constants from `config` and types from `contracts`, and treat configuration dictionaries as read-only defaults. Both modules use the Python standard library and are available before work-package implementation. Use fakes for missing work-package implementations.
+- Red accepts start only when enabled and t ≥ until with at least one eligible movement. Green since t until t+10 for adaptive_v2. For baselines use the duration below. To keep the port policy-independent, WP-01 supplies the chosen duration through duration_s.
+- Green accepts end for its own phase at elapsed ≥10, including deadline. Extend for its own phase only at t = until, before elapsed 40, moves deadline by one. Without valid extension at deadline enter yellow. No switch directly to another green. Yellow preserves the exact preceding green mask as y for three full ticks then enters red for at least two. Example start 2, end 12, yellow 12–14, red 15–16, earliest next start 17.
+- If an active link becomes ineligible, start clearance immediately even before minimum, suppress extensions and record the exception. Closure safety overrides minimum. When readings go stale inhibit starts/extensions and finish the current minimum then clear. During stale input retain the last verified eligibility mask for existing links minus known closures. No new policy decision until fresh.
+- Critical loss (offline, generation change, conflicting duplicates or unsafe internal plan) forces immediate red even during green. Record the fault exception, invalidate pending requests and hold red through two consecutive healthy red ticks before restarting. Keep moving red deadline to t+3 on each critical tick. Failed TraCI verification or storage error stops the run, attempts red and close, marks failed if storage allows. Never advance on unknown lamp state.
+- WP-01 passes enabled false for critical faults. Stale uses enabled true with no command and expired minimum enforced by the actuator as specified below.
 
-- `Road`, `Group`, `Color`, `Mode`, and `RunState` are strings restricted to their documented enum values. Mode is `fixed` or `adaptive`. Run state is `running`, `degraded`, or `stopped`.
-- `Phase` and `StatusReason` are string literals for the phase and non-null reason values in section 4. `Lights` is a TypedDict with four required road keys of type `Color`. `SensorReading`, `LightCommand`, `LightStatus`, and `SystemStatus` are dictionaries with exactly the fields in their respective JSON schemas below.
-- `MQTTMessage` is the union of the four message TypedDicts. All message and data record fields are required, including nullable fields.
-- `RoadSample` is a dictionary with integer fields `arrivals`, `departures`, and `queue_length`. `Departure` is a dictionary with `road: Road`, `vehicle_id: int`, `arrival_tick: int`, and `departure_tick: int`.
-- `TickResult` is a dictionary with `roads: dict[Road, RoadSample]` and `departures: list[Departure]`.
-- `RunInfo` is a dictionary with `run_id: str`, `mode: Mode`, `seed: int`, `arrival_probabilities: dict[Road, float]`, `started_at: str`, and `ended_at: str | None`.
-- `DashboardSnapshot` is a dictionary with `run: RunInfo`, `system: SystemStatus | None`, `lights: LightStatus | None`, `readings: dict[Road, SensorReading]`, `history: list[SensorReading]`, and `metrics: Metrics | None`.
-- `Metrics` has `ticks: int`, `arrived: int`, `departed: int`, `remaining: int`, `mean_wait_s: float | None`, `max_wait_s: int | None`, `throughput_vehicles_per_min: float | None`, and `mean_total_queue: float | None`.
+The action extend never changes since or epoch. duration_s is 10…40 on start, 0 otherwise. fresh is false for missing previous observation. Noncritical stale green with elapsed below 10 retains its original deadline until minimum or recovery.
 
-## 3. Exact Python interfaces
+### Policy rules
 
-Signatures describe the future public API. The application composes instances in main and passes explicit values. Constructors raise `ValueError` for invalid configuration. A rejected MQTT payload causes no message-driven state change. Scheduled tick advancement and connection safety still run.
+All policies share network, clearance, eligibility and actuator. Fixed and adaptive_v1 cycle N,E,S,W from north, skipping wholly unavailable phases. Fixed starts for 30. adaptive_v1 starts for min(40,10+2Q) where Q sums eligible queues in that phase. Neither extends or preempts for emergency. These are SUMO timing baselines, not reproductions of V1 service geometry.
 
-### WP-01
+For adaptive_v2 consider only feasible phases with demand or a verified active ambulance. For eligible links in a phase let W be maximum wait_s, Q total queue, C total count, D minimum exit_free_m. Rank by active ambulance first (earliest activation then event ID), then W ≥ 60 first, then longest W among overdue phases, then descending 2Q + C + W/10 + min(D,40)/40. Break remaining ties by cyclic order after last served phase, initially north. An ambulance must use an eligible link. Treat overdue as priority, not a guaranteed maximum wait.
 
-```python
-# controller.py
-class TrafficController:
-    def __init__(self, mode: Mode) -> None: ...
-    def ingest(self, reading: SensorReading) -> bool: ...
-    def decide(self, status: LightStatus, *, tick: int) -> LightCommand | None: ...
-    def reset(self) -> None: ...
+Start winner for 10 or wait red if none. Reassess every tick. Hold minimum then send end if no winner, another phase wins or winning ambulance needs an unlit link. At deadline extend only if winner is current, a lit link still needs service and elapsed <40. Otherwise let deadline expire. After maximum, if another feasible phase has demand, exclude exhausted phase for the next selection unless serving a verified ambulance. Recompute after clearance. Reset controller memory on run change. Record age and service outcomes for starvation checks.
 
-# main.py
-def main(argv: list[str] | None = None) -> int: ...
+## 6. Event scheduling
+
+Request = {event_id:ID,junction_id:J,kind:ambulance|blockage,at:I,end:I,lane_id:L,vehicle_id:ID?}. Event = Request + {state:scheduled|active|passed|cleared|rejected|expired,activated:I?,resolved:I?,reason:S?}. Event IDs unique per run. Half-open window [at,end) with at < end ≤ horizon. Schedule sorted by at then event_id. Same event and identical request is idempotent. Reject conflicting reuse. At boundary t drain new requests, register scheduled events and reject any now late. WP-01 sends the initial schedule at tick 0. Engine.events receives newly registered requests as scheduled Event records immediately, including future ones, and retains them. For late drain pass a rejected record instead. Process endings, closures, then ambulance activations in ID order. Terminal events persist. Times are logical boundaries.
+
+- Ambulance requires an inbound lane and matching vehicle_id in the scenario route manifest. Verify simulated emergency type, route, next controlled link and actual presence upstream each tick. Scheduled may wait for insertion until end. Invalid type or route → rejected. Verified → active with activated=t. A blocked path suppresses priority without bypassing safety. On crossing → passed with resolved=t+1, clear priority before next decision. If unserved at end → expired. Disappearance without passage → rejected. Return to normal ranking after service.
+- Blockage requires null vehicle_id. Apply a simulated accident by closing the lane to all modeled vehicle classes in TraCI, preserving previous permissions. Verify denial of new entry, allow safe draining of existing occupants, exclude all incident links from release. Reject overlapping same-lane closures. Successful closure → active. In SUMO 1.20 capture getDisallowed, add blocked classes to the original set, then restore via setDisallowed and compare readback. Empty getAllowed is ambiguous and must not be replayed as a grant. At end restore and verify original permissions → cleared. Failed mutation or restoration with uncertain state fails the run. Rejections require a nonempty reason. Terminal states have resolved, nonterminal states have null resolved. Finalize outstanding windows ending at horizon at the last step boundary.
+- For deterministic benchmarks schedule all events in Spec before tick 0. Interactive submissions invalidate benchmark eligibility. Persist scheduled and terminal snapshots even if no transition occurred.
+
+## 7. Atomic read model
+
+Frame = {v:2,run_id:Run,tick:I,time_s:I,committed_at:UTC,statuses:[Status],observations:[Observation],vehicles:[Vehicle],outcomes:[Outcome],events:[Event]}. time_s = tick+1. Exactly one status and observation per manifest junction for that tick. All IDs and headers agree. Timestamp at transaction creation. Full snapshots simplify replay for short runs.
+
+Use traffic-v2.sqlite3, PRAGMA user_version=2, foreign_keys=ON per connection, WAL, busy_timeout=5000 ms. Initialize only an empty file, reject V1 or unknown files. No in-place migration. Exact tables below. All columns NOT NULL. TEXT JSON columns store validated UTF-8 JSON objects with matching IDs. PK means primary key.
+
+```text
+runs(run_id TEXT PK, info_json TEXT, map_json TEXT)
+ticks(run_id TEXT, tick INTEGER, time_s INTEGER, committed_at TEXT, PK(run_id,tick))
+junctions(run_id TEXT, tick INTEGER, junction_id TEXT, status_json TEXT, observation_json TEXT, PK(run_id,tick,junction_id))
+vehicles(run_id TEXT, tick INTEGER, vehicle_id TEXT, vehicle_json TEXT, PK(run_id,tick,vehicle_id))
+outcomes(run_id TEXT, tick INTEGER, vehicle_id TEXT, outcome_json TEXT, PK(run_id,tick,vehicle_id))
+events(run_id TEXT, tick INTEGER, event_id TEXT, event_json TEXT, PK(run_id,tick,event_id))
 ```
 
-`ingest` returns true for a valid reading newer than the stored sample for its road. Main filters by run and rejects future ticks before calling it. `decide` returns a command only when the reported state is ready, or repeats the same pending command while it is valid and the same readiness window remains open. Main retries after a command expires only by requesting a new decision for the still-current ready state. `reset` clears readings, pending commands, and readiness tracking. `main` supports `--mode {fixed,adaptive}` (default adaptive), `--seed INT`, `--db PATH`, `--ticks N` (positive, omit to keep running), `--arrivals NORTH SOUTH EAST WEST` (four probabilities), and `--wait-for-mqtt` (benchmark startup, section 8). Exit status is 0 for normal completion or Ctrl+C, 2 for invalid CLI arguments, and 1 for fatal runtime errors.
+ticks references runs by run_id. Each other child references ticks by (run_id,tick). No cascading deletes. Start inserts running metadata and map. One BEGIN IMMEDIATE per contiguous tick from zero inserts parent and every child or rolls back entirely. No update of committed ticks. Finish replaces info_json with terminal metadata. Readers reconstruct ordered Frame in one read transaction. Latest means highest committed tick for the requested run. Storing cumulative outcomes is intentional for short demos.
 
-### WP-02
+## 8. Browser API
 
-```python
-# simulation.py
-class TrafficSimulation:
-    def __init__(self, seed: int, arrival_probabilities: dict[Road, float]) -> None: ...
-    def step(self, tick: int, lights: Lights) -> TickResult: ...
+Bind 127.0.0.1:8000, allow only local Vite origin http://127.0.0.1:5173 for browser requests and WS. JSON, no undocumented write routes. Prefix /api/v2. Variables in braces are path parameters. Successful reads return 200. No current-run default.
 
-# sensors.py
-def build_readings(
-    run_id: str, tick: int, timestamp: str, result: TickResult
-) -> list[SensorReading]: ...
-```
+| Method and path | Body or query | Response |
+|---|---|---|
+| GET /runs | none | [RunInfo] newest started_at first, then run_id |
+| GET /runs/{run_id} | none | RunInfo |
+| GET /runs/{run_id}/map | none | Map |
+| GET /runs/{run_id}/snapshot | optional tick:I, default latest | Frame |
+| GET /runs/{run_id}/history | from_tick:I default 0, limit:I 1…60 default 60 | [Frame] ascending from inclusive, empty allowed |
+| GET /runs/{run_id}/events | none | [Event] from latest or [] |
+| POST /runs/{run_id}/events | Request, active run only, at ≥ latest tick + 2, use −1 before first | 202 {run_id:Run,event_id:ID,state:queued} |
+| POST /comparisons | {run_ids:[Run]} | Comparison |
 
-`step` starts at tick zero and requires consecutive ticks and a valid light map. `build_readings` emits four messages in road order. Main publishes them via the adapter.
+Errors are {code:S,detail:S}. 404 unknown_run or missing_tick, 409 inactive_run, late_event, duplicate_id or incompatible_runs, 422 invalid_request, 503 unavailable. Identical POST retries return the same receipt. Queue acceptance is provisional. A late drain records rejected with reason late_event. No lamp, start, pause or reset endpoints in this scope. Start a new run through WP-01 with a new UUID.
 
-### WP-03
+WS /api/v2/runs/{run_id}/stream is server-only JSON text. Unknown run closes 4404. Send latest Frame if available then each newer commit as {v:2,type:frame,data:Frame}. While idle every 2 s send {v:2,type:heartbeat,run_id:Run,last_tick:I?}. On terminal run send {v:2,type:finished,data:RunInfo} after final frame then close 1000. Slow consumer closes 1013. On unexpected disconnect retry 1,2,4,8 s capped. Drop old or duplicate ticks and foreign runs. On gap fetch latest snapshot and resume strictly newer frames. Mark disconnected immediately or stale after 5 s without progress on running run. A heartbeat does not advance time.
 
-```python
-# mqtt_client.py
-class MqttClient:
-    def __init__(self, host: str, port: int, client_id: str) -> None: ...
-    def start(self, topics: tuple[str, ...]) -> None: ...
-    def is_ready(self) -> bool: ...
-    def connection_epoch(self) -> int: ...
-    def drain(self) -> list[tuple[str, dict[str, object]]]: ...
-    def publish(self, topic: str, payload: Mapping[str, object]) -> bool: ...
-    def stop(self) -> None: ...
+WP-04 owns navigation and fetches Comparison. WP-05 exports named Analytics from frontend/src/analytics/Analytics.tsx with props {comparison: Comparison | null, loading: boolean, error: string | null}. WP-04 imports only this export, mocks the module in isolation. WP-05 imports only React and frontend/shared/types.ts for this page. No shared router, transport or global CSS edits by WP-05.
 
-# traffic_lights.py
-class TrafficLights:
-    def __init__(self, run_id: str) -> None: ...
-    def advance(self, *, tick: int, enabled: bool) -> None: ...
-    def apply(self, command: LightCommand, *, tick: int) -> bool: ...
-    def snapshot(self, *, tick: int, timestamp: str) -> LightStatus: ...
-```
+Render map in CSS pixels. For viewport w,h and bounds choose s=min(w/(xmax−xmin),h/(ymax−ymin)). Center at cx,cy = bounds midpoint. Screen = (w/2+s(x−cx),h/2−s(y−cy)). Scale lane widths by s. North-facing sprites anchored front center rotate clockwise heading_deg × π/180. Interpolate positions only between adjacent frames for the same vehicle. Never extrapolate signals. Show run, tick, policy, health, active events, per-lane measurements and confirmed colors. Countdown is max(0,until−time_s) to next eligible decision, not promised green.
 
-`start` connects asynchronously and subscribes to all supplied topics after every successful connection. Use Paho MQTT 2.x callback API version 2 with MQTT 3.1.1. `is_ready` is true only when connected and all requested subscriptions have successful SUBACKs. A rejected subscription keeps readiness false and triggers a reconnect with the same backoff as a network failure. `connection_epoch` starts at zero and increments on each successful CONNACK. Protect connection state and queue operations against concurrent callbacks. Clear the inbound queue on disconnect and on a new connection. Discard messages received before readiness. `drain` removes and returns decoded JSON objects from the ready connection in receive order. `publish` accepts a standard-library `Mapping` so callers can pass any shared TypedDict. It returns false when unready or the client rejects the send, with no application-level offline outbox. `stop` releases network resources and can be called repeatedly.
+## 9. Evaluation
 
-`advance` updates the actuator for the tick before commands are applied. `apply` requires that tick to have been advanced, returns true only when a new command changes all-red to green, and rejects duplicate or invalid commands. `snapshot` returns a detached copy of the current applied state. Neither controller nor simulator can mutate the actuator via the snapshot.
+Comparison = {scenario:Scenario,seeds:[I],rows:[Metrics]}. Metrics = {run_id:Run,seed:I,policy:Policy,scheduled:I,inserted:I,passed:I,arrived:I,unfinished:I,pending:I,throughput_per_min:N,mean_travel_s:N?,mean_wait_s:N?,unfinished_wait_s:N,mean_queue:N,max_queue:I,road_wait_s:{N:N?,E:N?,S:N?,W:N?},fairness_gap_s:N?,wasted_green_s:I,ambulance_delay_s:N?,normal_wait_s:N?,recovery_s:N?}. Road keys are literal origin letters. Seeds ascending, rows by seed then fixed, adaptive_v1, adaptive_v2. Null means no applicable observations.
 
-### WP-04
+Require one finished complete trio per seed for one scenario. Same revision, SUMO version, input hash, network, demand, horizon, sorted event schedule and timing constraints. No missing ticks, unscheduled events, rejected scheduled events, unsafe plans or degraded control except initial warming. Retain and report excluded runs and expired emergencies separately. Compare intended departures even when actual insertion differs. Count scheduled vehicles with scheduled < horizon. One ambulance or blockage per disruption benchmark, none otherwise. Use the same one-junction layout for every trio. Define input files under scenarios/v2/{scenario}/{seed}/ with network.net.xml, demand.rou.xml, detectors.add.xml, run.sumocfg and timing.json as the hashed inputs. Use relative names within that directory. Exclude run ID and policy from these files. Set network_id to single and demand_id to scenario name plus underscore plus seed.
 
-```python
-# dashboard.py
-def render_dashboard(db_path: str = "traffic.sqlite3") -> None: ...
-```
+For the standard benchmark generate demand once per scenario and seed using Python random.Random(seed). At every integer departure second from 0 through 179, visit N,E,S,W and draw two random() values per arm. First draw below that arm's probability schedules one vehicle. Second draw selects R for [0,0.2), T for [0.2,0.8), L otherwise. Low uses 0.10 each, balanced and both disruptions 0.30 each, uneven uses 0.80 north and south and 0.20 east and west. Use IDs car_{second}_{arm}. Ambulance adds vehicle em1 scheduled at 45 on J01.E.in.1 through west, request amb1 at 45 ending 180. Blockage closes J01.N.in.1 via event block1 at 45 until 105. Precompute identical route files, order departures by second then ID and preserve vehicle parameters in the hash. Explicitly publish actual insertion differences.
 
-The Streamlit entry point calls this function with `SMARTTRAFFIC_DB_PATH` if set, otherwise the default. It obtains data through `Database.read_dashboard`, with no MQTT dependency.
+Use final cumulative outcomes. Count non-null entered, passed and arrived respectively. Pending = scheduled minus inserted, unfinished = scheduled minus arrived. Throughput = 60 × passed / horizon. Mean travel = arrived minus entered for completed vehicles. Mean wait uses accumulated stopped seconds for completed vehicles. Unfinished wait is total stopped seconds of unfinished vehicles plus pending insertion age for those still outside. Road wait averages stopped seconds across all inserted vehicles by origin. Fairness gap is max minus min of at least two non-null road means. Normal wait averages inserted non-ambulances. Compute queues as sum of inbound queues per tick, then mean and peak. Count one wasted second per green junction-tick with zero count on all lit lanes and no stop-line crossing there. Ambulance delay = passed boundary minus scheduled request at. Recovery = seconds from passage or restoration to the first tick at or after that boundary with a green link whose inbound sample has positive count at that junction and no active ambulance, zero if already serving ordinary demand. Null on missing passage or recovery. Record explicit non-service in the report.
 
-### WP-05
+Target seeds 7, 42 and 99, horizon 180, five scenarios × three policies × three seeds = 45 runs. Archive input manifests, logs, per-seed deltas against each baseline, coverage and limitations. Distinguish these measurements from [native V1 results](docs/performance-results.md). No assumed winner.
 
-```python
-# database.py
-class Database:
-    def __init__(self, path: str, *, read_only: bool = False) -> None: ...
-    def initialize(self) -> None: ...
-    def start_run(self, run: RunInfo) -> None: ...
-    def write_tick(
-        self, system: SystemStatus, lights: LightStatus,
-        readings: list[SensorReading], departures: list[Departure]
-    ) -> None: ...
-    def finish_run(self, run_id: str, ended_at: str) -> None: ...
-    def read_dashboard(
-        self, run_id: str | None = None, *, history_ticks: int = 60
-    ) -> DashboardSnapshot | None: ...
-    def read_metrics(self, run_id: str) -> Metrics: ...
-    def close(self) -> None: ...
+## 10. V1 compatibility appendix
 
-# evaluation.py
-def compare_runs(db: Database, fixed_run_id: str, adaptive_run_id: str) -> dict[Mode, Metrics]: ...
-def main(argv: list[str] | None = None) -> int: ...
-```
+The four JSON examples below remain normative for the V1 tests, in fixture order. Reserve json fences here for that suite. See the [archived contract](docs/CONTRACT-v1.md) for original topic names, signatures, timings and storage. Never mix these records with V2 traffic.
 
-`initialize` idempotently creates the schema for writers. `start_run` inserts a new run with `ended_at=None`. `write_tick` requires one complete bundle for a new consecutive tick of an open run and commits it atomically. Reject duplicate or inconsistent bundles. `finish_run` sets the end timestamp. `read_dashboard` selects the newest run by `started_at DESC, run_id DESC` if no ID is supplied and returns `None` for missing database or run. History covers the requested positive number of ticks, inclusive of the newest tick, ordered by tick and road order. Read metrics for all committed ticks in the same read transaction as the dashboard snapshot. `read_metrics` raises `KeyError` for unknown runs. `close` releases resources and is safe to repeat. `evaluation.py --db PATH --fixed ID --adaptive ID` prints comparable metrics as JSON. It exits 0 on success, 2 for invalid arguments, and 1 for missing or incompatible runs or database errors.
-
-## 4. MQTT topics and JSON schemas
-
-Mosquitto listens on loopback port 1883. Local development uses anonymous access and no TLS, with no external listener. Use MQTT 3.1.1, QoS 0, clean sessions, and `retain=False` on every message. Main uses one client subscribed to the four sensor topics and the command topic. Status observers may subscribe independently. Commands are refreshed within a short validity window and telemetry is published every tick, so a dropped packet does not require durable delivery.
-
-| Topic | Publisher | Subscriber |
-| --- | --- | --- |
-| `traffic/sensors/north` | Main for north sensor | Main → controller |
-| `traffic/sensors/south` | Main for south sensor | Main → controller |
-| `traffic/sensors/east` | Main for east sensor | Main → controller |
-| `traffic/sensors/west` | Main for west sensor | Main → controller |
-| `traffic/lights/command` | Main for controller | Main → virtual lights |
-| `traffic/lights/status` | Main for virtual lights | Optional MQTT observers |
-| `traffic/system/status` | Main | Optional MQTT observers |
-
-These are closed schemas. Every listed key is required, including nullable keys. Reject unknown keys, wrong types, invalid enum values, mismatched topics and roads, unsupported versions, and wrong run IDs. A JSON integer excludes booleans, fractions, and numeric strings. Integers are nonnegative and fit a signed 64-bit SQLite integer. Wire timestamps use UTC in `YYYY-MM-DDTHH:MM:SS.sssZ` format. Each run has a canonical lowercase UUID string, generated once on startup. All four messages use `version: int` equal to 1, `run_id: str`, and `tick: int`; for commands, `tick` is the issue tick. Timestamp fields are for display and logging. Freshness uses tick numbers.
-
-The adapter drops retained deliveries, malformed UTF-8 or JSON, duplicate keys at any nesting level, nonstandard JSON constants such as NaN, and non-object payloads. Use `validate_mqtt_message(topic: str, payload: object) -> TypeGuard[MQTTMessage]` from `contracts` to check topic/schema agreement after decoding. The four schema helpers take `payload: object` and return a TypeGuard for their message type: `validate_sensor_reading`, `validate_light_command`, `validate_light_status`, and `validate_system_status`. These helpers return false on invalid input and do not mutate it. Main checks connection epoch and run identity. The consumer checks age and live state. Discard bad messages without replacing a valid reading, resetting a freshness timer, acknowledging a command via changed lights, or stopping the run.
-
-**SensorReading** adds `timestamp: str`, `road: Road`, and integer `arrivals`, `departures`, and `queue_length`. Arrivals and departures each range from zero to one. Queue length is measured after service; arrivals counts new vehicles this tick.
+### V1 Sensor reading
 
 ```json
 {"version":1,"run_id":"79fe0454-639e-4d57-9a37-bedf74cdfa87","tick":1,"timestamp":"2026-12-03T12:00:01.000Z","road":"north","arrivals":1,"departures":0,"queue_length":1}
 ```
 
-**LightCommand** adds `ready_since_tick: int`, `group: Group`, and `green_s: int` in the inclusive range 10–40. The ready tick identifies exactly one permission to start a cycle. `ready_since_tick <= tick` is required.
+### V1 Light command
 
 ```json
 {"version":1,"run_id":"79fe0454-639e-4d57-9a37-bedf74cdfa87","tick":2,"ready_since_tick":2,"group":"ns","green_s":12}
 ```
 
-**LightStatus** adds `timestamp: str`, `phase: str` (`all_red`, `green`, or `yellow`), `phase_started_tick: int`, `active_group: Group | None`, `next_group: Group`, `ready_since_tick: int | None`, `green_s: int | None`, and `lights: Lights`. All-red has null active group and green duration. Green and yellow carry the applied plan's group and duration, with the other group red. Ready is non-null only in enabled all-red after clearance and remains constant until accepted or invalidated. The next group starts as `ns` and changes to the other group when green is applied. Phase-start and ready ticks cannot be in the future. A non-null ready tick is at least `ALL_RED_S` after the reported phase start. On re-enable, reset the reported all-red phase start to the new clearance start. During green or yellow the next group must differ from the active group, the ready token is null, and the phase age is less than the corresponding green or yellow duration.
+### V1 Light status
 
 ```json
 {"version":1,"run_id":"79fe0454-639e-4d57-9a37-bedf74cdfa87","tick":3,"timestamp":"2026-12-03T12:00:03.000Z","phase":"green","phase_started_tick":3,"active_group":"ns","next_group":"ew","ready_since_tick":null,"green_s":12,"lights":{"north":"green","south":"green","east":"red","west":"red"}}
 ```
 
-**SystemStatus** adds `timestamp: str`, `mode: Mode`, `state: RunState`, `mqtt_ready: bool`, and `reason: str | None`.
-
-Apply the following rules in order for either mode. Determine readiness and freshness after the tick's inbox has been drained and validated.
-
-| Condition | State | Reason | Signal behavior |
-| --- | --- | --- | --- |
-| Shutdown heartbeat | `stopped` | `completed`, `interrupted`, or `error` | Force all-red. `mqtt_ready` may be either boolean. |
-| MQTT unavailable to this tick | `degraded` | `mqtt_unavailable` | Set `mqtt_ready=false` and force all-red. |
-| MQTT ready and any road missing or stale | `degraded` | `sensor_stale` | Set `mqtt_ready=true`. Fixed mode still issues and applies 30-second commands. Adaptive mode finishes any active plan through clearance and waits all-red. |
-| MQTT ready and all four roads fresh | `running` | null | Set `mqtt_ready=true`. Both modes operate normally, including scheduled all-red. |
-
-Health describes data availability independently of the current signal phase. A sample is fresh at age zero through `SENSOR_STALE_TICKS` inclusive.
-
- The local dashboard infers completion from the run end time even when the final MQTT heartbeat is unavailable.
+### V1 System status
 
 ```json
 {"version":1,"run_id":"79fe0454-639e-4d57-9a37-bedf74cdfa87","tick":3,"timestamp":"2026-12-03T12:00:03.000Z","mode":"adaptive","state":"running","mqtt_ready":true,"reason":null}
 ```
-
-## 5. Simulation, controller timing, and safety
-
-- Start with empty FIFO queues. For every tick, use a private `random.Random(seed)` and consume one `random()` draw per road in road order. Add one vehicle if the draw is strictly below that road's probability, which must be in [0, 1]. Assign run-local vehicle IDs from 1 in arrival order. After arrivals, discharge up to one vehicle per green road from the head of its queue. Yellow and red serve zero. Apply the same applied light snapshot to all roads in a tick.
-- Each opposing straight-through pair is one signal group. Normal order is NS, then EW, alternating even at zero demand. Fixed mode chooses 30 seconds. Adaptive mode chooses `min(40, 10 + 2 * (queue_a + queue_b))` for the next group's two approaches using the latest accepted fresh readings. The chosen duration is held through that green and its yellow. The controller can use queue data from different recent ticks within the freshness limit.
-- The controller owns the duration decision. The actuator owns the applied phase, phase-start tick, group alternation, readiness, and every light color. A command cannot supply individual colors. A green applied at tick `g` with duration `d` is active for ticks `g` through `g+d-1`; yellow starts at `g+d` and lasts three ticks. All-red begins at `g+d+3` and lasts at least two ticks. The next green may start only after those two ticks and receipt of a valid command. Startup and recovery also require at least two enabled all-red ticks.
-- The actuator accepts only the expected group for its current ready window and only if `0 <= current_tick - command.tick <= COMMAND_MAX_AGE_TICKS`. The ready token must match exactly, and the command issue tick must be at least that token. Main requires the same run, validates the topic and schema, requires `green_s == FIXED_GREEN_S` in fixed mode, and gates adaptive application on fresh readings before calling the actuator. The actuator independently validates the command schema and its run, tick, group, and token before applying it. A valid retry of a previously unaccepted command can apply while its token is still open and the command is unexpired. The first accepted command atomically replaces the entire light map and consumes the token. Expired, malformed, or already-consumed commands cannot extend green, skip yellow, or release a conflicting group. A forced all-red for a broker outage or shutdown may interrupt a normal phase immediately. A subsequent green still requires the full clearance window.
-
-## 6. Tick ownership, failure handling, and lifecycle
-
-Main owns the tick clock. Use a monotonic clock and start ticks at least one second apart, so a slow tick stretches wall time instead of replaying missed ticks in a burst. Tick zero is the first simulation step. Durations and evaluation use logical seconds. Use one UTC timestamp for all rows of a completed tick.
-
-1. Sample connection epoch and readiness before draining and again immediately afterward. The tick is MQTT-ready only if both readiness samples are true and both epochs match. If this is a new epoch since the preceding tick, or the readiness samples fail that check, reset controller readings and pending commands, discard the inbox, set effective `mqtt_ready=false`, and disable the actuator for that tick. A connection already ready before tick zero may establish the initial epoch and count as ready immediately. Ignore readings from other runs, future ticks, and ages greater than `SENSOR_STALE_TICKS`. Keep only readings strictly newer than the stored sample for each road.
-2. Advance the actuator with the effective readiness from step 1. If disabled, latch all-red immediately, invalidate readiness, and preserve the next expected group. When re-enabled, start a new two-tick clearance even if already red. Apply eligible incoming commands in receive order using the checks above. In adaptive mode skip command application unless all four readings are fresh. In fixed mode sampling health remains visible, while sensor freshness does not gate commands.
-3. Read the applied snapshot. If ready and the mode permits operation, have the controller decide and publish its command. Incoming commands can first be applied on a later tick because main drains once per tick. Retry the same valid pending command once per tick while ready. After expiry, recompute a fresh command for the current readiness token. Clear pending state when the token disappears or changes.
-4. Step the simulation from the applied snapshot and build four sensor readings. Publish sensor, light, and system snapshots when the tick is MQTT-ready. Persist the same tick locally in one transaction. An outage never replays unsent historical messages. Ignore a false publish return and resample readiness at the next tick. Stop with a runtime error on a failed persistence transaction.
-
-During adaptive sensor staleness, an active plan finishes its timed green, yellow, and clearance, then waits all-red until fresh data is available. During broker loss the next observed disabled tick forces all-red and service stops until a fresh command follows clearance. The simulator continues to generate arrivals and local database snapshots during outages. The adapter reconnects in the background with exponential backoff from `MQTT_RECONNECT_MIN_S` through `MQTT_RECONNECT_MAX_S` and resubscribes before becoming ready. Clear inbound queues on disconnect and reconnect, and use QoS 0 plus run, tick, and ready-token checks as protection against delayed traffic. A stopped MQTT stream is visible to observers as missing heartbeats.
-
-Start Mosquitto using `mosquitto -c mosquitto.conf`. Main parses CLI settings, opens and initializes the database, creates a run, prints its run ID, constructs empty simulation and all-red lights, starts the MQTT adapter, and starts ticks. In ordinary runs, if the broker is initially absent, main records a degraded run and retries through the adapter. With `--wait-for-mqtt`, wait for a ready connection before tick zero as described in section 8. Start the dashboard independently at any time. On tick-limit completion, Ctrl+C, or fatal error, main disables the actuator before further service, attempts a final all-red light status and stopped heartbeat using the next tick number, marks the run ended if storage is available, then closes MQTT and SQLite resources. Shutdown events are outside the measurement window and do not add a simulation tick. A crash that prevents cleanup is represented by stale dashboard data.
-
-## 7. SQLite storage and dashboard read model
-
-Use the standard-library `sqlite3` module, parameterized statements, foreign keys enabled on each connection, WAL for local concurrent reads, and a 5-second busy timeout. Dates are UTC strings in the wire format. The schema uses these columns and keys. All fields are required unless marked nullable.
-
-| Table | Columns and constraints |
-| --- | --- |
-| `runs` | `run_id TEXT PRIMARY KEY`, `mode TEXT`, `seed INTEGER`, `arrival_probabilities_json TEXT` (object with the four road keys), `started_at TEXT`, `ended_at TEXT NULL` |
-| `ticks` | `run_id TEXT`, `tick INTEGER`, `timestamp TEXT`, `system_state TEXT`, `mqtt_ready INTEGER` (0 or 1), `reason TEXT NULL`, `phase TEXT`, `phase_started_tick INTEGER`, `active_group TEXT NULL`, `next_group TEXT`, `ready_since_tick INTEGER NULL`, `green_s INTEGER NULL`, `north TEXT`, `south TEXT`, `east TEXT`, `west TEXT`. Primary key `(run_id, tick)`; run foreign key to `runs`. |
-| `sensor_readings` | `run_id TEXT`, `tick INTEGER`, `road TEXT`, `arrivals INTEGER`, `departures INTEGER`, `queue_length INTEGER`. Primary key `(run_id, tick, road)`; tick foreign key to `ticks`. |
-| `vehicle_departures` | `run_id TEXT`, `vehicle_id INTEGER`, `road TEXT`, `arrival_tick INTEGER`, `departure_tick INTEGER`. Primary key `(run_id, vehicle_id)`; `(run_id, departure_tick, road)` references `sensor_readings`. |
-
-A tick transaction stores one system and applied light snapshot, exactly four sensor rows, and one departure row for each served vehicle. Use the contract's enums, numeric ranges, and light rules in writer validation. Run, tick, and timestamps must agree across the bundle, and per-road departures must match the number of departure rows. Each departure satisfies `0 <= arrival_tick <= departure_tick`. Persisted light changes are discoverable through `phase_started_tick` and consecutive snapshots. Reconstruct payload version from the contract, mode from the run, and sensor timestamps from the tick. No synthetic rows are needed on shutdown.
-
-Show the run mode, health state and reason, last update UTC, latest arrivals (vehicle count this tick), departures, and waiting queue for each road, plus all four applied colors. Use Plotly for the queue history by road over the most recent 60 ticks. Show committed-run metrics and remaining queue separately. Refresh every second without writing to the database. Before the first tick or when the database is absent, show a waiting message. If an open run's newest tick is more than five wall-clock seconds old, label the last committed snapshot stale. For an open run with no ticks, use its start time for that check. A run with `ended_at` set displays as finished with its last committed snapshot identified as historical.
-
-## 8. Performance measurements
-
-- For a served vehicle, waiting time in seconds is `departure_tick - arrival_tick`; immediate service is zero. Compute mean and maximum waits over served vehicles only. Report both as null if none have departed. Vehicles still waiting are represented by the remaining queue and are excluded from served-vehicle wait metrics.
-- Sum all per-tick arrivals for `arrived` and count departure rows for `departed`. `remaining` is the last total queue, or zero for an empty run. Check `arrived = departed + remaining`. `mean_total_queue` is the mean of the four-road total after service over committed ticks. Throughput is `60 * departed / ticks`. Both are null with zero ticks.
-### Reproducible fixed and adaptive comparison
-
-1. Start the local broker and keep it running throughout each pair. Use the same Python, dependencies, seed, arrival probabilities, and tick count for both modes. Run the modes sequentially and keep their IDs.
-2. Pass `--wait-for-mqtt` to both runs. Main waits up to `MQTT_STARTUP_TIMEOUT_S` using a monotonic deadline for the first ready connection with all subscriptions acknowledged. During this wait, do not advance ticks, draw arrivals, publish samples, or write tick rows. Tick zero begins from empty queues, so different wall-clock connection delays consume no simulation time. On timeout, exit 1 and close the run with zero ticks. In each successful run, tick zero is broker-ready but sensor-stale because the first readings are published at the end of that tick.
-3. Run one pair with balanced defaults and another pair with north and south busier. For example, once the application is implemented:
-
-```sh
-python main.py --mode fixed --seed 42 --ticks 180 --wait-for-mqtt
-python main.py --mode adaptive --seed 42 --ticks 180 --wait-for-mqtt
-python main.py --mode fixed --seed 42 --ticks 180 --wait-for-mqtt --arrivals 0.8 0.8 0.2 0.2
-python main.py --mode adaptive --seed 42 --ticks 180 --wait-for-mqtt --arrivals 0.8 0.8 0.2 0.2
-python evaluation.py --db traffic.sqlite3 --fixed FIXED_RUN_ID --adaptive ADAPTIVE_RUN_ID
-```
-
-4. For each pair, require finished runs with the expected modes, identical seed and probabilities, and equal tick counts of at least two. Require `sensor_stale` with MQTT ready at tick zero and `running` at every later tick. Compare per-tick arrivals by road across both runs. For any observed tick following an all-red snapshot with a ready token, require green to start on that following tick so command delivery adds the same one-tick delay in each healthy cycle. Reject failed checks and repeat the affected pair on a healthy broker. Do not trim early ticks from an ordinary degraded run because its initial queues and random sequence have already advanced.
-5. Report whole-run metrics for each mode, including tick zero. Report remaining queues alongside served-vehicle wait, and compare the balanced and busy scenarios separately. The comparison measures the observed result and does not assume adaptive timing improves it.
-
-## 9. Independent testing and integration acceptance
-
-Use dictionary fixtures for messages and state snapshots, `unittest.mock` or small fakes with the public method signatures, explicit ticks for timing tests, and temporary SQLite files. Keep stubs inside package tests. Swap real dependencies at the composition boundary in main without changing method calls or payload shape. Test packages independently before starting the broker or loading Streamlit where applicable.
-
-| Package | Independent checks |
-| --- | --- |
-| WP-01 | Zero, intermediate, and saturated demand; fixed duration; duplicate and stale inputs; ready-token retries; fake dependency startup, outage, and shutdown. |
-| WP-02 | Same seed gives identical arrivals under different light histories; FIFO; zero yellow/red service; no negative queues; correct four-topic sample construction. |
-| WP-03 | Fake Paho connect, subscription acknowledgment, reconnect, and publish failure; rejected malformed or late commands; exact phase boundaries; safe shutdown and all-red recovery. |
-| WP-04 | Fixture rows for all dashboard states, readable four-road values, correct history order and counts, and metrics when there are zero departures. |
-| WP-05 | Temporary database, transaction rollback, snapshot consistency across reader and writer, exact wait and throughput arithmetic, and comparison preconditions. |
-
-Integration acceptance requires a running local broker and includes these checks.
-
-- Verify each of the four sensor topics reaches the controller and a MQTT command reaches the actuator. Compare applied MQTT status to the committed database snapshot by run and tick.
-- Under a healthy broker, verify complete NS/EW cycles, 30-tick fixed greens, bounded adaptive greens, a controlled busier-approach example with longer green, three yellow ticks, and at least two intervening all-red ticks. Assert the valid four-light map at every tick.
-- Drop sensor readings, inject invalid and delayed commands, and restart the broker. Verify stale adaptive behavior, immediate all-red on the first tick observing broker loss, resubscription, safe clearance before recovery, and continued persistence.
-- Run a bounded paired evaluation, reconcile arrivals with departures and queue totals, and verify dashboard refresh, stale display, and finished-run display.
-
-## 10. Git collaboration
-
-After the team approves the contract, start each listed feature branch from the same agreed default-branch revision containing it. Keep pull requests within package-owned paths. Each PR describes the contract interfaces it implements, tests run, and any integration assumptions. Use fixtures or fakes so review can proceed as individual packages become ready. Integration can be staged on a temporary integration branch before merging to the default branch.
-
-Treat CONTRACT.md, config.py, contracts.py, requirements.txt, shared fixtures, foundation tests, setup docs, and any cross-package refactor as coordinated changes. Propose an interface change in a dedicated PR and review it with the affected packages before consumers diverge. Land a contract revision and update affected fixtures and consumers together or document an agreed migration. The shared foundation belongs to all packages and changes require team review before merging. Keep credentials and generated databases out of version control.
-
-## 11. Foundation revision
-
-- Added shared constants, Python 3.10 types, closed-schema validators, version-pinned dependencies, and broker-free tests with JSON fixtures. Existing message fields and topic names remain the same.
-- Specified health precedence, fixed-mode operation with stale readings, reconnect fencing, strict input rejection, and the actuator's live command checks. Tightened the existing light status invariants without adding fields.
-- Widened the MQTT publish input annotation to `Mapping[str, object]` so shared TypedDicts are accepted. Added the optional `--wait-for-mqtt` CLI flag to isolate benchmark startup delays without changing normal startup.
-- Replaced equal warm-up length matching with a broker-ready tick zero and explicit comparison checks. Kept storage layout, work-package boundaries, and all five assignments open.

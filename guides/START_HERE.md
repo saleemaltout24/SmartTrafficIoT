@@ -1,134 +1,45 @@
-# Start here
+# Start a V2 work package
 
-SmartTrafficIoT is a COM469 project that simulates straight-through traffic at one four-way intersection. It compares fixed and adaptive signal timing, shows live queues and colors, and records enough data to explain the results. All vehicles, sensors, and signals are simulated.
-
-GitHub is the source of truth for the team. Start with [AGENTS.md](../AGENTS.md) for repository rules, [CONTRACT.md](../CONTRACT.md) for the authoritative technical specification, [REQUIREMENTS.md](../REQUIREMENTS.md) for scope, and [PLANS.md](../PLANS.md) for milestones. The approved foundation commit is `90150dd5dc75cea66174612dfc60e13233ebdf1f`. Start from the same team-agreed `main` revision containing the foundation and these guides once they are merged.
-
-## How the packages fit together
-
-Main ticks the simulation. Virtual sensors build queue readings that main publishes through Mosquitto. The controller uses those readings to request a green duration, and the virtual actuator applies the signal sequence. Main gives the applied colors back to the simulator and saves each completed tick in SQLite. Streamlit reads SQLite to show the intersection and recent history. Evaluation compares saved runs.
-
-| Work package | Responsibility | Estimated difficulty | Feature branch |
-| --- | --- | --- | --- |
-| [WP-01 Controller](WP01_CONTROLLER.md) | Controller, tick loop, lifecycle and integration | High · coordinates timing and several dependencies | `feature/controller` |
-| [WP-02 Simulation](WP02_SIMULATION.md) | Seeded arrivals, queues, departures and sensor readings | Moderate · deterministic logic with a small API | `feature/simulation` |
-| [WP-03 MQTT](WP03_MQTT.md) | Broker adapter, virtual lights and broker config | High · reconnect logic and signal safety | `feature/mqtt` |
-| [WP-04 Dashboard](WP04_DASHBOARD.md) | Live intersection, queue chart and run status | Moderate · data display and refresh | `feature/dashboard` |
-| [WP-05 Database](WP05_DATABASE.md) | SQLite, metrics, evaluation and integration tests | High · atomic storage, measurement and integration | `feature/database` |
-
-Difficulty is a planning estimate. All five packages are unassigned. Each guide has a starting prompt for a fresh Codex session and explains how to use test doubles for unfinished components.
-
-## Install and check your tools
-
-- **Python** · Install Python 3.10 or newer. On Windows, use the installer or install manager that provides the `py` command. If a newly released Python version lacks wheels for the pinned dependencies, use a supported Python 3.12 installation for this project. [Python downloads](https://www.python.org/downloads/)
-- **Git** · Install Git if it is missing. The Windows setup can include Git Credential Manager for browser sign-in. [Git installation](https://git-scm.com/install/) · [GitHub credential setup](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git)
-- **Visual Studio Code** · Install the build for your operating system. [VS Code downloads](https://code.visualstudio.com/download)
-- **Mosquitto** · Install when you need live MQTT checks. On macOS with Homebrew, run `brew install mosquitto`. On Windows, use the official installer, then reopen the terminal or use the installed executable's full path. Check with `mosquitto -h`. The foundation tests and mocked package work can begin before the broker is available. [Mosquitto downloads](https://mosquitto.org/download/)
-
-## Sign in to GitHub and clone
-
-Sign in to GitHub in your browser and confirm you can open the repository and have permission to push a feature branch. Accept the repository invitation if one was sent. For HTTPS Git operations, use an existing Git credential setup or configure Git Credential Manager using the instructions for your OS. Complete the browser sign-in when Git prompts. GitHub CLI is an alternative if you already use it. Keep credentials out of source files and Codex prompts. [GitHub credential setup](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git)
-
-Run these commands in Terminal on macOS or PowerShell on Windows.
+Use a fresh checkout after the five branches are published. Substitute the branch from the table for the controller example. Git checkout tracks the matching remote branch in a fresh clone.
 
 ```sh
-git --version
-git clone https://github.com/saleemaltout24/SmartTrafficIoT.git
+git clone --branch develop-v2 https://github.com/saleemaltout24/SmartTrafficIoT.git
 cd SmartTrafficIoT
-git status --short --branch
-git remote -v
+git checkout feature/controller-v2
+git status -sb
+git branch -vv
 ```
 
-If Git needs a commit identity, set it in this clone with `git config user.name "Your Name"` and `git config user.email "YOUR_COMMIT_EMAIL"`. Use the email associated with your GitHub account or your GitHub-provided no-reply address. Commit identity and GitHub authentication are separate.
+Read [AGENTS](../AGENTS.md), [CONTRACT](../CONTRACT.md), [architecture](../ARCHITECTURE.md), [requirements](../REQUIREMENTS.md) and [plan](../PLANS.md). Use only the paths in contract §1. All packages remain unassigned.
 
-## Open the workspace and set up Python
+## Install from the repository root
 
-In VS Code, choose **File → Open Folder** and open the cloned `SmartTrafficIoT` folder. Open an integrated terminal at the folder root. If the approval prompt asks whether to trust the folder, review the checkout before trusting it.
-
-### macOS Terminal
+Use Python 3.12 for Python packages and Node 22.12+ on the 22.x line for browser work. [Full platform instructions and test status](../README.md#v2-setup-and-checks) include Windows PowerShell commands and the real simulator. For isolated Python tests on macOS or Linux use the following commands. WP-02 needs SUMO for the additional smoke test.
 
 ```sh
-python3 --version
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -p test_contracts.py -v
+python3.12 -m venv .venv-v2
+source .venv-v2/bin/activate
+python -m pip install -r requirements-v2.txt
+python -m unittest discover -s tests/v2/foundation -v
 ```
 
-### Windows PowerShell
+For WP-04 and WP-05 run `npm ci --prefix frontend`. In PowerShell use `npm.cmd` for npm commands. Run the following tests from the repository root, with the V2 environment active for Python.
 
-```powershell
-py -3 --version
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -p test_contracts.py -v
-```
+| Package | Checkout branch | Independent checks |
+|---|---|---|
+| [WP-01](WP01_CONTROLLER.md) | `feature/controller-v2` | `python -m unittest discover -s tests/v2/wp01 -v` |
+| [WP-02](WP02_SIMULATION.md) | `feature/simulation-v2` | `python -m unittest discover -s tests/v2/wp02 -v` and with SUMO installed `python -m tests.v2.foundation.sumo_smoke` |
+| [WP-03](WP03_MQTT.md) | `feature/iot-v2` | `python -m unittest discover -s tests/v2/wp03 -v` |
+| [WP-04](WP04_DASHBOARD.md) | `feature/frontend-v2` | `npm run test:wp04 --prefix frontend` |
+| [WP-05](WP05_DATABASE.md) | `feature/backend-v2` | `python -m unittest discover -s tests/v2/wp05 -v` and `npm run test:analytics --prefix frontend` |
 
-If activation is restricted on Windows, use the environment's interpreter directly.
+These tests exercise the shared interfaces with doubles. Add implementation tests inside your package. Before a PR to develop-v2 run the affected checks and `python -m unittest discover -s tests -p test_contracts.py -v` in the separate V1 environment. Report skips, blockers and interface assumptions. Coordinate shared changes before editing them.
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_contracts.py -v
-```
+## Phase 3 fixture inventory
 
-Expect **13 tests** and `OK` at the approved foundation. They use the standard library and can run without a broker or application modules. If imports fail, check `python --version` and confirm the terminal is in the directory containing `config.py`.
+Shared artifacts live under tests/v2/fixtures/. One coherent fixture set uses run 12345678-1234-4234-8234-123456789abc, J01, seed 42 and t=0…17.
 
-## Start Codex in VS Code
-
-Install the official Codex IDE extension from the OpenAI documentation, open the Codex sidebar, and follow its ChatGPT sign-in prompt. Open a fresh local session in the cloned workspace. After selecting your package and switching to its branch, paste the prompt at the top of that package guide. The first pass checks your environment and explains your responsibilities. Review the result before asking for the first implementation phase. [OpenAI Codex IDE extension guide](https://learn.chatgpt.com/docs/codex/ide)
-
-## Choose a package and create its branch
-
-Agree on package ownership with the team before creating a branch. Check that your working tree is clean or that your current work is safely committed on its own feature branch. Replace `<feature-branch>` with the exact branch from the table and omit the angle brackets.
-
-```sh
-git switch main
-git pull --ff-only origin main
-git switch -c <feature-branch>
-git status --short --branch
-```
-
-Use `git checkout main` and `git checkout -b <feature-branch>` if your Git version has no `switch` command. If the team already created the branch remotely, fetch it and track it with `git switch --track origin/<feature-branch>` instead of creating a new branch from main.
-
-## Develop with unfinished dependencies
-
-A fixture is sample input saved in a file. A fake is a small test-only object that responds like a dependency using the same public methods and data shapes. Load the JSON examples from `tests/fixtures/`, use copies when a test needs to change a field, and validate MQTT records with the helpers in `contracts.py`. For example, from the repository root a test can load one reading as follows.
-
-```python
-import json
-from pathlib import Path
-
-from contracts import validate_sensor_reading
-
-path = Path("tests/fixtures/sensor_reading.json")
-reading = json.loads(path.read_text(encoding="utf-8"))
-assert validate_sensor_reading(reading)
-```
-
-Use the package guide to decide which dependency to replace in a test. Keep a fake in the package's test directory and program it to return a specific result for the case under test. Verify the result or the calls it received. A passing test with fakes checks your package in isolation. Record live integration separately after the other packages are available.
-
-## Commit, push and open a pull request
-
-1. Work through the phases in your package guide. Review the diff and run the foundation and package tests from the repository root.
-2. Run `git status --short` and `git diff`. Stage the files you reviewed with `git add --` followed by their paths. Check `git diff --cached` before committing.
-3. Commit with a short message describing the change. Push your branch with `git push -u origin <feature-branch>`. After it tracks the remote branch, `git push` suffices from that branch.
-4. On GitHub, open a pull request from your feature branch to `main`. Include scope, test commands and outcomes, fakes used, and remaining integration checks. Incorporate review through additional commits on the same branch.
-
-## Receive updates safely
-
-Use a clean worktree before updating. From your feature branch, check status, fetch remote refs, and merge from `origin/main`.
-
-```sh
-git status --short --branch
-git fetch origin
-git merge origin/main
-```
-
-If a merge conflicts, review the conflicting files. Resolve conflicts in your owned paths and coordinate shared conflicts with the affected packages. From a clean starting worktree, `git merge --abort` lets you back out and ask for help. Rerun your tests after a successful merge. If a pull or push rejects because your branch diverged, inspect the remote changes and coordinate with the team before proceeding. Avoid force-pushes.
-
-## Team rules
-
-- Keep implementation changes within your package. For a change to shared contracts, config, dependencies, fixtures, foundation tests, or setup docs, open a separate pull request and coordinate with affected packages.
-- Keep mocks in test code and preserve the contract's signatures, message schemas and data shapes. Record integration blockers in the pull request or a GitHub issue so the next session can pick them up from the repository.
-- Keep generated databases, virtual environments, caches, credentials, and the privately distributed Word proposal out of commits. Review changes on feature branches and merge through GitHub pull requests.
+- map.json, spec.json, run.json and frames.json cover the north start at tick 2, end at 12 and next possible start at 17. Include the 12-link conflict matrix and all samples. commands.json contains requests that the fake bus echoes unchanged. events.json covers scheduled, activated, resolved and rejected records in separate scenarios.
+- invalid.json contains pairs of mutated input and expected rejection reason for wrong scope, age, duplicate ID, shape, signal conflict and enum. faults.json describes connection loss, generation change, stale observation and readback mismatch.
+- ws.json includes initial, duplicate, skipped, heartbeat and terminal messages. Advance a mock clock five seconds without progress for staleness. comparison.json covers a full seed trio including null metrics. scenarios.json describes identical demand and expected insertion, passage and completion counts.
+- tests/v2/foundation/ validates examples against shared Python and TypeScript records. Import Engine, Controller, Bus, Actuator, Store, Api and fixture from tests.v2.foundation.fakes. Each factory returns an autospecced mock with mock_calls. The controller and actuator replay the 18-tick trace only. Override method side_effect for faults or alternate schedules. Events are separate lifecycle examples with repeated IDs, not a single live event array. Keep sample data accessible to browser tests without a live process.
