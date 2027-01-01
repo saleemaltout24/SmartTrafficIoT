@@ -61,6 +61,8 @@ class Incidents:
         self.departures = Departures(routes)
         self.original = {}
         self.occupants = {}
+        self.crossing: set[str] = set()
+        self.draining: dict[str, set[str]] = {}
 
     def _close(self, connection, event, tick):
         lane_id = event["lane_id"]
@@ -68,10 +70,16 @@ class Incidents:
         if lane_id in self.original:
             _reject(event, tick, "overlap")
             return
-        movement, = (m for m, a, b in MOVEMENTS if lane_id in (a, b))
+        movement, _, target = next(link for link in MOVEMENTS if lane_id in link[1:])
         self.departures.defer(connection, movement)
         self.original[lane_id] = set(connection.lane.getDisallowed(lane))
         self.occupants[lane_id] = set(connection.lane.getLastStepVehicleIDs(lane))
+        # A vehicle past the stop line may still be on an internal turn.
+        # Freeze this set at closure, scoped to the verified destination lane.
+        self.draining[lane_id] = {
+            car for car in self.crossing
+            if lane_id == target and self.departures.cars[car]["route"] == movement
+        }
         _permissions(connection, lane, self.original[lane_id] | CLASSES)
         event.update(state="active", activated=tick)
 
@@ -85,6 +93,7 @@ class Incidents:
                 lane = event["lane_id"]
                 _permissions(connection, config.sumo_lane(lane), self.original.pop(lane))
                 del self.occupants[lane]
+                del self.draining[lane]
                 event.update(state="cleared", resolved=tick)
 
     def _ambulance(self, connection, event, tick):
@@ -135,12 +144,15 @@ class Incidents:
         for lane_id, denied in self.original.items():
             lane = config.sumo_lane(lane_id)
             remaining = set(connection.lane.getLastStepVehicleIDs(lane))
-            if (not remaining.issubset(self.occupants[lane_id])
+            if (not remaining.issubset(self.occupants[lane_id] | self.draining[lane_id])
                     or set(connection.lane.getDisallowed(lane)) != denied | CLASSES):
                 raise RuntimeError(f"Closure violated on {lane_id}")
+            # Retain clearance only while still crossing, never after leaving.
+            self.draining[lane_id].intersection_update(self.crossing)
             self.occupants[lane_id] = remaining
 
-    def after(self, connection, events, tick, telemetry, horizon):
+    def after(self, connection, events, tick, telemetry, horizon, vehicles):
+        self.crossing = {v["id"] for v in vehicles if v["lane_id"] is None}
         self.verify_closures(connection)
         for event in events:
             if event["kind"] != "ambulance" or event["state"] != "active":

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from tests.v2.foundation.fakes import fixture
 from tests.v2.wp02.test_engine import fake_connection, plan
+from tests.v2.wp02.test_telemetry import reading
 from v2.shared import config
 from v2.shared.validation import eligible, valid_event
 from v2.simulation import Engine
@@ -87,6 +88,45 @@ class IncidentTests(unittest.TestCase):
             self.engine.step(1, [plan(1)])
         self.client.close.assert_called_once()
 
+    def _east_car_in_junction(self):
+        self.client.simulation.getDepartedIDList.return_value = ("car_0_E",)
+        self.vehicle.getAllSubscriptionResults.return_value = {"car_0_E": reading(8, ":J01_4_0")}
+        self.engine.step(0, [plan(0)])
+        self.client.simulation.getDepartedIDList.return_value = ()
+
+    def test_crossing_car_has_no_clearance_for_a_different_exit_lane(self):
+        self._east_car_in_junction()
+        self.engine.events(1, [BLOCK | dict(at=1, lane_id="J01.W.out.0")])
+        self.lane.getLastStepVehicleIDs.return_value = ("car_0_E",)
+        with self.assertRaisesRegex(RuntimeError, "Closure violated"):
+            self.engine.step(1, [plan(1)])
+
+    def test_crossing_clearance_cannot_be_reused_after_departure(self):
+        self._east_car_in_junction()
+        self.engine.events(1, [BLOCK | dict(at=1, lane_id="J01.W.out.1")])
+        self.vehicle.getAllSubscriptionResults.return_value = {"car_0_E": reading(8, "J01.W.out.1")}
+        self.lane.getLastStepVehicleIDs.return_value = ("car_0_E",)
+        self.engine.step(1, [plan(1)])
+        self.client.simulation.getArrivedIDList.return_value = ("car_0_E",)
+        self.vehicle.getAllSubscriptionResults.return_value = {}
+        self.lane.getLastStepVehicleIDs.return_value = ()
+        self.engine.step(2, [plan(2)])
+        self.client.simulation.getArrivedIDList.return_value = ()
+        self.lane.getLastStepVehicleIDs.return_value = ("car_0_E",)
+        with self.assertRaisesRegex(RuntimeError, "Closure violated"):
+            self.engine.step(3, [plan(3)])
+
+    def test_car_crossing_after_closure_cannot_gain_clearance(self):
+        self.engine.step(0, [plan(0)])
+        self.engine.events(1, [BLOCK | dict(at=1, lane_id="J01.W.out.1")])
+        self.client.simulation.getDepartedIDList.return_value = ("car_0_E",)
+        self.vehicle.getAllSubscriptionResults.return_value = {"car_0_E": reading(8, ":J01_4_0")}
+        self.engine.step(1, [plan(1)])
+        self.client.simulation.getDepartedIDList.return_value = ()
+        self.lane.getLastStepVehicleIDs.return_value = ("car_0_E",)
+        with self.assertRaisesRegex(RuntimeError, "Closure violated"):
+            self.engine.step(2, [plan(2)])
+
     def test_failed_closure_stops_run(self):
         self.lane.setDisallowed.side_effect = None
         with self.assertRaisesRegex(RuntimeError, "permission mismatch"):
@@ -164,6 +204,40 @@ def _probe_plan(tick, closed):
 
 
 class NativeIncidents(unittest.TestCase):
+    def test_full_exit_closure_drains_car_already_inside_junction(self):
+        engine = Engine()
+        self.addCleanup(engine.close)
+        junction, = engine.reset(fixture("spec"))["junctions"]
+        client = engine._connection
+        lanes = [f"J01.S.out.{i}" for i in range(3)]
+        original = {lane: client.lane.getDisallowed(config.sumo_lane(lane)) for lane in lanes}
+        blocks = [BLOCK | dict(event_id=f"south{i}", lane_id=lane, at=12, end=17)
+                  for i, lane in enumerate(lanes)]
+        for tick in range(18):
+            events = engine.events(tick, blocks if tick == 0 else [])
+            result = engine.step(tick, [plan(tick)])
+            vehicles = {v["id"]: v for v in result["vehicles"]}
+            self.assertFalse(client.simulation.getStartingTeleportIDList())
+            self.assertFalse(client.simulation.getCollidingVehiclesIDList())
+            if tick == 11:
+                self.assertIsNone(vehicles["car_2_N"]["lane_id"])
+                self.assertEqual(vehicles["car_7_N"]["lane_id"], "J01.N.in.1")
+            if 12 <= tick < 17:
+                self.assertEqual([e["state"] for e in events], ["active"] * 3)
+                allowed = eligible(junction, result["observations"][0], events)
+                self.assertTrue({"J01.N.T", "J01.W.R", "J01.E.L"}.isdisjoint(allowed))
+                for lane in lanes:
+                    denied = client.lane.getDisallowed(config.sumo_lane(lane))
+                    self.assertTrue({"passenger", "emergency"}.issubset(denied))
+                self.assertEqual(vehicles["car_7_N"]["lane_id"], "J01.N.in.1")
+                self.assertNotIn("car_13_N", vehicles)
+            if tick == 13:
+                self.assertEqual(vehicles["car_2_N"]["lane_id"], "J01.S.out.1")
+        self.assertTrue(all(e["state"] == "cleared" and e["resolved"] == 17 for e in events))
+        for lane in lanes:
+            self.assertEqual(client.lane.getDisallowed(config.sumo_lane(lane)), original[lane])
+        self.assertEqual(vehicles["car_13_N"]["lane_id"], "J01.N.in.1")
+
     def test_ambulance_and_occupied_lane_recovery(self):
         engine = Engine()
         self.addCleanup(engine.close)

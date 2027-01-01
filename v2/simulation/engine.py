@@ -165,7 +165,7 @@ class Engine:
             self._verify(tick + 1, signals)
             observation, vehicles, outcomes = self._telemetry.collect(self._connection, tick)
             self._incidents.after(self._connection, self._events.values(), tick,
-                                  self._telemetry, self._spec["horizon"])
+                                  self._telemetry, self._spec["horizon"], vehicles)
         except Exception as exc:
             self._abort()
             raise RuntimeError(f"SUMO step {tick} failed: {exc}") from exc
