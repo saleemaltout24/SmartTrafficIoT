@@ -1,0 +1,8 @@
+{
+  "all_red_s": 2,
+  "fixed_green_s": 30,
+  "max_green_s": 40,
+  "min_green_s": 10,
+  "step_s": 1,
+  "yellow_s": 3
+}
