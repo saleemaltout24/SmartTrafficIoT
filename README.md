@@ -20,12 +20,15 @@ bash scripts/check-v2.sh
 
 For subsequent macOS sessions repeat the activation and SUMO_HOME export.
 
-**Linux x86-64** targets Ubuntu 24.04 in GitHub Actions. Dependency resolution was checked from macOS. Verify both jobs for your revision in [Actions](https://github.com/saleemaltout24/SmartTrafficIoT/actions/workflows/tests.yml). A separate Linux workstation has not been tested. Install Python 3.12 with venv support and Node 22.12+ first.
+**Linux x86-64** targets Ubuntu 24.04 in GitHub Actions. Dependency resolution was checked from macOS. Verify both jobs for your revision in [Actions](https://github.com/saleemaltout24/SmartTrafficIoT/actions/workflows/tests.yml). A separate Linux workstation has not been tested. Install Python 3.12 with venv support and Node 22.12+ first. On Linux and Windows install SUMO 1.20.0 into a separate tools directory. The Linux binary wheel carries CPython 3.8 metadata. Only its native programs and data are needed. Keep traci and sumolib in the Python 3.12 environment. Restore SUMO_HOME and PATH in each new session.
 
 ```sh
 python3.12 -m venv .venv-v2
 source .venv-v2/bin/activate
-python -m pip install -r requirements-v2.txt eclipse-sumo==1.20.0
+python -m pip install -r requirements-v2.txt
+python -m pip install --only-binary=:all: --target .venv-v2/native eclipse-sumo==1.20.0
+export SUMO_HOME="$VIRTUAL_ENV/native/sumo"
+export PATH="$SUMO_HOME/bin:$PATH"
 npm ci --prefix frontend
 bash scripts/check-v2.sh
 ```
@@ -35,7 +38,10 @@ bash scripts/check-v2.sh
 ```powershell
 py -3.12 -m venv .venv-v2
 $env:Path = "$PWD\.venv-v2\Scripts;$env:Path"
-python -m pip install -r requirements-v2.txt eclipse-sumo==1.20.0
+python -m pip install -r requirements-v2.txt
+python -m pip install --only-binary=:all: --target .venv-v2/native eclipse-sumo==1.20.0
+$env:SUMO_HOME = "$PWD\.venv-v2\native\sumo"
+$env:Path = "$env:SUMO_HOME\bin;$env:Path"
 python -m pip check
 sumo --version
 netconvert --version
